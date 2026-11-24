@@ -1,0 +1,12 @@
+{% from "_macros.html" import speak_box %}
+{% set d = delivery or d %}
+<div id="delivery-previews-{{ d }}">
+  {{ speak_box("delivery-preview-form-" ~ d, "/voices/" ~ voice|urlencode ~ "/deliveries/" ~ d ~ "/preview",
+               preview.line if preview is defined and preview.line else preview_lines[d], {"error": preview.error} if preview is defined else {},
+               "Test lines, spoken by Turbo with its own default sampling and this delivery's configured prompt (segments and EQ) as the reference; Chatterbox must be running",
+               target="#delivery-previews-" ~ d, swap="morph:outerHTML",
+               also={"label": "Compare trim × EQ", "url": "/voices/" ~ voice|urlencode ~ "/deliveries/" ~ d ~ "/compare",
+                     "target": "#delivery-compare-" ~ d, "indicator": "#delivery-compare-busy-" ~ d,
+                     "title": "Speak this line from every combination of trim and the none, clear and warm EQs, one seed, side by side"}) }}
+  {% include "_lab_preview_list.html" %}
+</div>

@@ -1,0 +1,9 @@
+<dialog data-modal class="log-dialog">
+  <div class="row">
+    <h3 class="grow">{{ job.label }}: {{ job.status }}</h3>
+    {% if tail %}<button type="button" onclick="copyLog(this)" title="Copies the lines shown here">Copy to clipboard</button>{% endif %}
+    <form method="dialog" id="job-log-close"><button>Close</button></form>
+  </div>
+  {% if job.message %}<p class="muted">{{ job.message }}</p>{% endif %}
+  {% if tail %}<pre class="log">{{ tail }}</pre>{% else %}<p class="empty">This job wrote no log.</p>{% endif %}
+</dialog>

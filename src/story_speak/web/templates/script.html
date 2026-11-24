@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolbar, pager, empty, search_box, chapter_divider, show_chip, carry_button %}
+{% block content %}
+{{ toolbar(name, "attribute") }}
+<form class="toolbar" id="reattribute" hx-post="/story/{{ name|urlencode }}/reattribute" hx-target="#reattribute-note" hx-swap="innerHTML">
+  <label class="grow">Paragraphs to attribute (filled with every paragraph whose text changed since it was attributed)
+    <input name="paragraphs" value="{{ unattributed }}" placeholder="e.g. 3, 9-12">
+  </label>
+  <button class="primary">Attribute these paragraphs</button>
+  {% if unattributed %}{{ carry_button(name, "#reattribute-note") }}{% endif %}
+</form>
+<div id="reattribute-note"></div>
+<div class="head chips-inline">
+  {{ show_chip("review", "to review", to_review, show, q, chapter, "Paragraphs with a line flagged for review or an open speaker question, or that attribute has to redo") }}
+  {% if first_review is not none %}<a href="?{{ {'at': first_review, 'chapter': chapter, 'show': show}|qs }}" title="Jump to the first paragraph to review, with the script around it">first to review ▶</a>{% endif %}
+</div>
+{{ search_box(name, "script", q, "Search a speaker or the script's text", {'show': show, 'chapter': chapter}, chapters) }}
+<div id="page-list" data-page="{{ page.number }}">
+{{ pager(page, q, {'show': show, 'chapter': chapter}) }}
+{% for row in page.items %}
+{% if row.paragraph in chapter_at and chapters|length > 1 %}{{ chapter_divider(name, chapter_at[row.paragraph]) }}{% endif %}
+{% include "_script_paragraph.html" %}
+{% else %}{{ empty(q, "Nothing to review." if show else "No attribution yet. Run the attribute pass.") }}{% endfor %}
+{{ pager(page, q, {'show': show, 'chapter': chapter}, "bottom") }}
+</div>
+{% endblock %}

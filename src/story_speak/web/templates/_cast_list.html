@@ -1,0 +1,27 @@
+{% from "_macros.html" import speaker_card, note_line %}
+{% if note is defined %}<p>{{ note_line(note) }}</p>{% endif %}
+{# While a description is being written, the cards redraw as the job moves on; the redraw that finds none waiting drops this. #}
+{% if describing %}<div id="describing" hidden hx-get="/story/{{ name|urlencode }}/cast-list" hx-target="#cast-list" hx-swap="innerHTML"
+     hx-trigger="story-progress[!document.querySelector('#cast-list :focus:not(button)')] from:body"></div>{% endif %}
+<div id="reattribute-note"></div>
+{% if reattribute %}
+<dialog data-modal>
+  <h3>Attribute these paragraphs again?</h3>
+  <p>The deleted speaker's lines in paragraphs {{ reattribute }} now belong to nobody. Attribute can pick their speakers
+    from the cast as it is now; llama has to be running. Later leaves them marked, and the next attribute run does them.</p>
+  <form id="reattribute-deleted" hx-post="/story/{{ name|urlencode }}/reattribute" hx-vals='{"paragraphs": "{{ reattribute }}"}'
+        hx-target="#reattribute-note" hx-swap="innerHTML" hx-on::after-request="this.closest('dialog').close()">
+    <button class="primary">Attribute now</button>
+    <button type="button" onclick="this.closest('dialog').close()">Later</button>
+  </form>
+</dialog>
+{% endif %}
+{% if library %}<div class="head">Voices from {{ library }}</div>{% endif %}
+{% for card in cards %}{{ speaker_card(name, card) }}{% else %}<p class="empty">No cast yet. Run the cast pass, or add characters below.</p>{% endfor %}
+<form class="card row" id="add-character" hx-post="/story/{{ name|urlencode }}/characters" hx-target="#cast-list" hx-swap="innerHTML">
+  <h3>Add a character</h3>
+  <label>Name <input name="character" required></label>
+  <label>Also called <input name="names" placeholder="comma-separated"></label>
+  <label class="grow">Description <input name="description"></label>
+  <button class="primary">Add</button>
+</form>

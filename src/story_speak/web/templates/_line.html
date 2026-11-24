@@ -1,0 +1,3 @@
+{% from "_macros.html" import line %}{{ line(name, span, speakers, note, effect=(line_effect|default({})).get(span.id), effects=effects|default([]),
+                                            changes=(changes_at|default({})).get(span.id, []),
+                                            choices=(line_choices|default({})).get(span.id, []), narrator_name=narrator_name|default(none)) }}

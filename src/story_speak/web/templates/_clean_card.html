@@ -1,0 +1,43 @@
+{% from "_macros.html" import note_line, jump_links, result_link %}
+{% set card_url = "/story/" ~ name|urlencode ~ "/clean/" ~ row.paragraph %}
+{% set busy = row.paragraph in cleaning|default([]) %}
+<section class="card{{ ' flagged' if row.problems }}{{ ' target' if at == row.paragraph }}" id="clean-{{ row.paragraph }}"
+  {% if busy %}hx-get="{{ card_url }}" hx-trigger="state-changed from:body" hx-swap="outerHTML"{% endif %}>
+  <div class="row">
+    <div class="head">{{ result_link(name, "clean", row.paragraph, "Paragraph " ~ row.paragraph) }} {% for p in row.problems %}<span class="badge warn">{{ p }}</span>{% endfor %}
+      {% if busy %}<span class="badge rendering">cleaning…</span>{% endif %}
+      {{ jump_links(name, "clean", segment_of.get(row.paragraph), row.paragraph) }}</div>
+    {% if chapter_at is defined and row.paragraph not in chapter_at %}<button class="small" hx-post="/story/{{ name|urlencode }}/chapters/start"
+      hx-vals='{"start": "{{ row.paragraph }}"}' hx-target="next .note-slot" hx-swap="innerHTML"
+      title="Starts a new chapter at this paragraph; the chapter it was in ends just before it">Start a chapter here</button><span class="note-slot"></span>{% endif %}
+    {% if not editing %}
+    {% if row.problems %}
+    <button class="small primary" hx-post="{{ card_url }}" hx-vals='{"choice": "a"}' hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML"
+            title="The cleaned text is fine: clear the flags">Accept</button>
+    <button class="small" hx-post="{{ card_url }}" hx-vals='{"choice": "o"}' hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML"
+            title="Use the original text, with single-quoted dialogue made double, and clear the flags">Keep original</button>
+    {% endif %}
+    {% if not busy %}<button class="small" hx-post="{{ card_url }}/again" hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML"
+            title="Clean this paragraph again from the story's text, in a job">Clean again</button>{% endif %}
+    <button class="icon" title="Edit the cleaned text" hx-get="{{ card_url }}?edit=1" hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML">✎</button>
+    {% endif %}
+  </div>
+  <div class="pair">
+    <p>{% for kind, text in sides[0] %}{% if kind == "removed" %}<del>{{ text }}</del>{% else %}{{ text }}{% endif %} {% endfor %}</p>
+    {% if editing %}
+    <form id="clean-edit-{{ row.paragraph }}" hx-post="{{ card_url }}" hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML">
+      <label>Cleaned text (a blank line splits it into paragraphs)
+        <textarea name="text" rows="6">{{ row.cleaned|join("\n\n") }}</textarea></label>
+      <div class="toolbar">
+        <button class="primary small" name="choice" value="e">Save</button>
+        <button class="small" hx-post="{{ card_url }}/again" title="Save your edit, then have the model clean it again from there; if the new version fails its checks, your edit stays">Save and clean again</button>
+        <button class="small" name="choice" value="o" title="Use the original, with single quotes converted">Keep original</button>
+        <button type="button" class="small" hx-get="{{ card_url }}" hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML">Cancel</button>
+      </div>
+    </form>
+    {% else %}
+    <p>{% for kind, text in sides[1] %}{% if kind == "added" %}<ins>{{ text }}</ins>{% else %}{{ text }}{% endif %} {% endfor %}</p>
+    {% endif %}
+  </div>
+  {% if note %}<p>{{ note_line(note) }}</p>{% endif %}
+</section>

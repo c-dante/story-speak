@@ -1,0 +1,43 @@
+{% from "_macros.html" import note_line, jump_links, result_link, carry_button %}
+{% set edit = edits.get(row.paragraph) %}
+{% set card_url = "/story/" ~ name|urlencode ~ "/paragraphs/" ~ row.paragraph %}
+<section class="card{{ ' target' if at == row.paragraph }}" id="paragraph-{{ row.paragraph }}">
+  <div class="row">
+    <div class="head">{{ result_link(name, "segments", row.paragraph, "Paragraph " ~ row.paragraph) }}
+      {% if edit %}<span class="badge">edited</span>{% endif %}
+      {% for c in (changed_at|default({})).get(row.paragraph, []) %}<a class="badge" href="/story/{{ name|urlencode }}/script?at={{ row.paragraph }}#script-{{ row.paragraph }}"
+        title="From line {{ c.span_id }} on, {{ c.speaker }}'s lines are heard {{ 'through ' ~ c.effect if c.effect else 'as rendered' }}; open it on the Script tab to change it">♪ {{ c.speaker }} → {{ c.effect ~ " " ~ "%g"|format(c.strength) if c.effect else "as rendered" }}{{ " (" ~ glides[c.glide] ~ ")" if c.glide }} at {{ c.span_id }}</a>{% endfor %}
+      {% if row.paragraph in again %}<span class="badge warn">to attribute again</span>{% endif %}
+      {% if stale_segments is defined and row.paragraph in stale_segments %}<span class="badge fallback" title="Its cleaned text changed; run segment">segment out of date</span>{% endif %}
+      {{ jump_links(name, "segments", row.paragraph, clean_of.get(row.paragraph)) }}
+    </div>
+    {% if edit %}<button class="small" hx-post="{{ card_url }}/undo-edits" hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML"
+      hx-confirm="Put this paragraph's spans back as segment split them?">Undo edits</button>{% endif %}
+    <button class="small" hx-post="{{ card_url }}/resplit" hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML"
+      title="Split this paragraph into narration and dialogue again with the current rules"
+      {% if edit %}hx-confirm="Split paragraph {{ row.paragraph }} again? Its hand edits are replaced."{% endif %}>Re-split</button>
+    {% if row.paragraph in again %}<button class="small" hx-post="/story/{{ name|urlencode }}/reattribute" hx-vals='{"paragraphs": "{{ row.paragraph }}"}'
+      hx-target="#attribute-note-{{ row.paragraph }}">Attribute now</button>
+    {{ carry_button(name, "#attribute-note-" ~ row.paragraph, "small", row.paragraph) }}<span id="attribute-note-{{ row.paragraph }}"></span>{% endif %}
+  </div>
+  {% set skipped = edit.skipped if edit else [] %}
+  {% for span in (edit.spans if edit else row.spans) %}
+  {% if span.id == editing %}
+  <form class="line-edit" id="span-edit-{{ span.id }}" hx-post="{{ card_url }}/spans/{{ span.id }}" hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML">
+    <label class="grow">Words (quote any speech to split it out) <textarea name="text" rows="2">{{ span.text }}</textarea></label>
+    <label>Kind <select name="kind">{% for kind in ["narration", "dialogue"] %}<option {{ 'selected' if kind == span.kind }}>{{ kind }}</option>{% endfor %}</select></label>
+    <label class="inline"><input type="checkbox" name="skip" value="1" {{ 'checked' if span.id in skipped }}> Skip</label>
+    <button class="primary small">Save</button>
+    <button type="button" class="small" hx-get="{{ card_url }}" hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML">Cancel</button>
+  </form>
+  {% else %}<span class="span {{ span.kind }}" title="{{ span.id }}">{% if span.id in skipped %}<del>{{ span.text }}</del>{% else %}{{ span.text }}{% endif %}</span><button
+    class="icon span-edit" title="Edit {{ span.id }}: its words, narration or dialogue, or skip it" hx-get="{{ card_url }}?edit={{ span.id }}"
+    hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML">✎</button>{% if span.kind == "dialogue" %}<button
+    class="icon span-edit" title="Not speech: put {{ span.id }}, in its quotes, back into the narration around it" hx-post="{{ card_url }}/spans/{{ span.id }}/not-speech"
+    hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML">¶</button>{% else %}<button
+    class="icon span-edit" title="Speech: make {{ span.id }} a dialogue line, as it is" hx-post="{{ card_url }}/spans/{{ span.id }}/speech"
+    hx-target="#paragraph-{{ row.paragraph }}" hx-swap="outerHTML">🗣</button>{% endif %}
+  {% endif %}
+  {% endfor %}
+  {% if note %}<p>{{ note_line(note) }}</p>{% endif %}
+</section>

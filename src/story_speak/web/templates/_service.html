@@ -1,0 +1,27 @@
+<section class="card" id="service-{{ service.name }}" hx-get="/services/{{ service.name }}"
+         hx-trigger="state-changed from:body{{ ', every 2s' if service.status == 'starting' }}" hx-swap="morph:outerHTML">
+  <div class="row">
+    <h3>{{ service.name }}</h3>
+    {% if service.status == "starting" %}
+    <span class="badge rendering" title="The process is up but its model isn't answering yet; the log below shows what it's doing">starting · loading the model, {{ service.starting_for }}</span>
+    {% else %}
+    <span class="badge {{ 'ok' if service.status == 'running' }}">{{ service.status }}</span>
+    {% endif %}
+    <button class="{{ 'primary' if service.status == 'stopped' else 'danger' }}"
+            hx-post="/services/{{ service.name }}/toggle" hx-target="#service-{{ service.name }}" hx-swap="outerHTML">
+      {{ {"stopped": "Start", "starting": "Cancel start"}.get(service.status, "Stop") }} {{ service.name }}
+    </button>
+    {% if service.context %}
+    <label class="inline" title="Saved to Settings; a running service keeps its old context until restarted">Context (tokens)
+      <select name="context" hx-post="/services/{{ service.name }}/context" hx-trigger="change"
+              hx-target="#service-{{ service.name }}" hx-swap="outerHTML">
+        {% for size in service.context_sizes %}<option value="{{ size }}"{{ " selected" if size == service.context }}>{{ "{:,}".format(size) }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="inline" title="Turns off when you scroll up, and back on at the bottom"><input type="checkbox" id="follow-{{ service.name }}" checked hx-preserve> Autoscroll</label>
+  </div>
+  <p class="muted">{{ service.url }}{% if service.pid %} · pid <code>{{ service.pid }}</code>{{ "" if service.started_here else " (started outside the viewer)" }}{% endif %} · log <code>{{ service.log_path }}</code>{% if service.holders %} · in use by {{ ", ".join(service.holders) }}{% endif %}</p>
+  {% if note %}<p class="note">{{ note }}</p>{% endif %}
+  <pre class="log" data-follow="follow-{{ service.name }}">{{ service.log }}</pre>
+</section>

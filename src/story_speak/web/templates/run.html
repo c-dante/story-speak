@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="columns">
+  <div>
+    <section class="card">
+      <h3>Passes for {{ name }}</h3>
+      <form id="run-passes" hx-target="next .note-slot" hx-swap="innerHTML">
+        <label class="inline">render only the first <input type="number" name="limit" value="0" min="0" class="narrow"> chunks (0 = all)</label>
+        <label class="inline">continuity <select name="continuity"><option>rolling</option><option>fixed</option></select></label>
+        <div class="row">
+          {% for pass_name in passes %}<button hx-post="/story/{{ name|urlencode }}/run/{{ pass_name }}">{{ pass_name }}</button>{% endfor %}
+        </div>
+      </form>
+      <span class="note-slot"></span>
+    </section>
+  </div>
+  <div>{% include "_job.html" %}</div>
+</div>
+{% endblock %}

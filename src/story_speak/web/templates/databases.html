@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Databases</h2>
+<section class="card">
+  <p class="muted">Each story, branch and voice lab keeps its records in its own SQLite file. Open one to browse its
+    collections, run a read-only query, or clear records that name a file deleted by hand.</p>
+  {% if databases %}
+  <table class="data">
+    <tr><th>Kind</th><th>Name</th><th>Collections</th><th>Rows</th><th>Size (KB)</th><th>Orphans</th></tr>
+    {% for db in databases %}
+    <tr>
+      <td>{{ db.kind }}</td>
+      <td><a href="/debug/db/{{ db.kind }}/{{ db.name|urlencode }}">{{ db.name }}</a></td>
+      <td class="number">{{ db.collections }}</td>
+      <td class="number">{{ db.rows }}</td>
+      <td class="number">{{ (db.bytes / 1024)|round(1) }}</td>
+      <td class="number">{% if db.orphans %}<span class="badge warn">{{ db.orphans }}</span>{% else %}0{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No stories or voice labs yet.</p>{% endif %}
+</section>
+{% endblock %}

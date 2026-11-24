@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+  <h2 class="grow">Stories</h2>
+  <button class="primary" type="button" onclick="document.getElementById('new-story').showModal()">New story</button>
+</div>
+<dialog id="new-story"{{ ' open' if error }}>
+  <h3>New story</h3>
+  <p class="muted">The file is copied into the work folder as the story's <code>original.txt</code>. Run clean from the story's Run tab when llama is up.</p>
+  {% if error %}<p class="note error">{{ error }}</p>{% endif %}
+  <form id="import" method="post" action="/stories" enctype="multipart/form-data">
+    <label>Story text file <input type="file" name="file" accept=".txt,text/plain" required></label>
+    <label>Name (defaults to the file name) <input name="name"></label>
+    <button class="primary">Import</button>
+  </form>
+  <form method="dialog" id="new-story-close"><button>Cancel</button></form>
+</dialog>
+{% for story in stories %}{% set base = "/story/" ~ story.name|urlencode %}
+<section class="card story-row" id="story-{{ story.name|slug }}">
+  <div class="row">
+    <h3 class="grow"><a href="{{ base }}/chapters">{{ story.name }}</a>
+      {% if story.branches %}<span class="badge" title="Branches written in the Narrative Lab">{{ story.branches }} branch{{ "es" if story.branches != 1 }}</span>{% endif %}</h3>
+    {% if story.open_questions %}<a class="badge warn" href="{{ base }}/questions">{{ story.open_questions }} open question{{ "s" if story.open_questions != 1 }}</a>{% endif %}
+    {% if story.next %}<span class="badge fallback" title="The first pass that isn't up to date">next: {{ story.next }}</span>{% else %}<span class="badge ok">up to date</span>{% endif %}
+    <a class="button" href="{{ base }}/chapters">Open</a>
+  </div>
+  <p class="muted story-stats">{{ "{:,}".format(story.words) }} words · {{ "{:,}".format(story.lines) }} lines
+    {% if story.audio is not none %}· <a href="{{ base }}/output" title="{{ 'Rendered audio' if story.audio_current else 'Rendered audio, made before the latest changes' }}">{{ duration(story.audio) }} of audio{{ " (out of date)" if not story.audio_current }}</a>{% endif %}
+    {% if story.created %}· created {{ story.created }} · updated {{ story.updated }}{% endif %}</p>
+  <details id="story-details-{{ story.name|slug }}" data-remember="stories">
+    <summary>{{ story.chapters|length }} chapter{{ "s" if story.chapters|length != 1 }}{% for who, _ in story.speakers %}, {{ who }}{% endfor %}</summary>
+    <div class="row top">
+      <div>
+        <div class="head">Chapters</div>
+        <ol class="story-chapters">{% for chapter in story.chapters %}<li>{{ chapter.title }} <span class="muted">{{ "{:,}".format(chapter.words) }} words</span></li>{% endfor %}</ol>
+      </div>
+      {% if story.speakers %}
+      <div>
+        <div class="head">Characters</div>
+        <ul class="story-chapters">{% for who, lines in story.speakers %}<li>{{ who }} <span class="muted">{{ lines }} line{{ "s" if lines != 1 }}</span></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+    </div>
+  </details>
+</section>
+{% else %}<p class="empty">No stories yet. Use New story to import one.</p>{% endfor %}
+{% endblock %}

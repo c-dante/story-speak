@@ -1,0 +1,25 @@
+{# The banner morphs every 2 s, so its buttons call htmx.ajax from onclick (see the UI guide). #}
+{% macro dismiss(banner) %}<button type="button" class="small" title="Dismiss"
+  onclick="htmx.ajax('POST', '/jobs/{{ banner.id }}/dismiss', { target: '#banner', swap: 'innerHTML' })">×</button>{% endmacro %}
+{% if banner %}
+{% if banner.status == "running" %}
+<div class="banner">
+  <div class="row">
+    <span><b>{{ banner.label }}</b> · {{ banner.step or "starting" }} · {{ banner.elapsed }} elapsed{% if banner.remaining %} · about {{ banner.remaining }} left{% endif %}{% if banner.queued %} · {{ banner.queued }} queued{% endif %}</span>
+    <button class="danger small" hx-post="/jobs/{{ banner.id }}/stop" hx-swap="none">Stop job</button>
+  </div>
+  {% if banner.percent is defined %}<div class="progress"><div style="width: {{ banner.percent }}%"></div></div>{% endif %}
+</div>
+{% elif banner.status == "done" %}
+<div class="banner done row">
+  <span class="grow">✓ <b>{{ banner.label }}</b> finished.</span>
+  {{ dismiss(banner) }}
+</div>
+{% else %}
+<div class="banner failed row">
+  <span class="grow">⚠ <b>{{ banner.label }}</b> {{ banner.status }}. {{ banner.message }}</span>
+  <button type="button" class="small" onclick="htmx.ajax('GET', '/jobs/{{ banner.id }}/log', { target: '#modal', swap: 'innerHTML' })">Show log</button>
+  {{ dismiss(banner) }}
+</div>
+{% endif %}
+{% endif %}

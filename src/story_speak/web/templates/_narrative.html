@@ -1,0 +1,182 @@
+{% from "_macros.html" import note_line, tally_line %}{% set base = "/story/" ~ name|urlencode ~ "/lab" %}
+<div id="narrative" hx-get="{{ base }}/panel" hx-trigger="story-progress[!document.querySelector('#narrative :focus:not(button)')] from:body"
+     hx-swap="morph:outerHTML">
+  <div class="row">
+    <h3 class="grow">Narrative Lab: {{ info.title }}
+      <button type="button" class="small" onclick="document.getElementById('narrative-help').showModal()" title="How the Lab works">ⓘ</button></h3>
+    {% if busy %}<span class="note">{{ busy }}</span>{% endif %}
+  </div>
+  {% if note %}<p>{{ note_line(note) }}</p>{% endif %}
+
+  {% if state.reasons %}
+  <section class="card stale" id="out-of-date">
+    <h3>Out of date</h3>
+    <ul>{% for reason in state.reasons %}<li>{{ reason|capitalize }}.</li>{% endfor %}</ul>
+    <p class="muted">Fix it in Set up below; the scenes stay as they are.</p>
+  </section>
+  {% endif %}
+
+  {% if state.unsummarized %}
+  <section class="card" id="needs-summaries">
+    <p>The story so far needs a current summary of
+      {% for c in state.unsummarized %}<a href="/story/{{ c.owner.name|urlencode }}/chapters#chapter-{{ c.range.start }}">{{ c.label }} of {{ c.owner.name }}</a>{{ ", " if not loop.last }}{% endfor %}.
+      Planning a scene queues them first, or summarize them now.</p>
+    <div class="row">
+      <button class="small" hx-post="{{ base }}/summarize" hx-target="next .note-slot" hx-swap="innerHTML"
+              title="Summarizes them from their scripts; llama has to be running">Summarize</button>
+      <span class="note-slot"></span>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card" id="set-up">
+    <h3>Set up</h3>
+    <form id="branch-setup" hx-post="{{ base }}/setup" hx-target="#narrative" hx-swap="morph:outerHTML">
+      <div class="row">
+        <label>Title <input name="title" value="{{ info.title }}" required></label>
+        <label class="grow">Follows
+          <select name="follows">
+            {% if not state.follows %}<option value="" selected>pick the chapter it follows now</option>{% endif %}
+            {% for r in parent_chapters %}<option value="{{ r.start }}" {{ 'selected' if state.follows and state.follows.start == r.start }}>{{ r.title }} (¶ {{ r.start }}–{{ r.end - 1 }})</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <label class="block">Premise <textarea name="premise" rows="3" placeholder="What the branch is about, in a few sentences; every plan sees it">{{ info.premise }}</textarea></label>
+      {# Saved characters show as chips; ✎ shows the boxes (and marks the section as being edited, so refreshes wait). #}
+      <div class="setup-cast{{ ' open' if not info.characters }}">
+        <div class="row cast-chips">
+          <span class="head">Characters</span>
+          <span class="chip" style="color: {{ speaker_color(narrator, cast_speakers) }}" title="The narrator is in every branch{{ '; also called ' ~ narrator_names if narrator_names }}">{{ narrator_label }}</span>
+          {% for character in info.characters %}<span class="chip{{ ' attention' if character not in characters }}" style="color: {{ speaker_color(character, cast_speakers) }}"
+            {% if character not in characters %}title="Gone from the cast; open ✎ and save without them"{% endif %}>{{ character }}</span>{% endfor %}
+          <button type="button" class="small" title="Change the characters" onclick="this.closest('.setup-cast').classList.add('editing')">✎</button>
+        </div>
+        <div class="row cast-boxes">
+          <span class="head">Characters</span>
+          <label class="inline" title="The narrator is in every branch"><input type="checkbox" checked disabled> {{ narrator_label }}</label>
+          {% for character in characters %}
+          <label class="inline"><input type="checkbox" name="characters" value="{{ character }}" {{ 'checked' if character in info.characters }}> {{ character }}</label>
+          {% else %}<span class="muted">{{ story_name }} has no cast yet.</span>{% endfor %}
+          <a class="small" href="/story/{{ story_name|urlencode }}/cast" title="Every cast edit happens on the story's Cast tab">add a character to {{ story_name }}'s cast</a>
+        </div>
+      </div>
+      <button class="primary">Save</button>
+    </form>
+  </section>
+
+  <details class="card" id="story-so-far">
+    <summary class="reviewed">Story so far <span class="muted">{{ state.so_far|length }} chapters, what every plan and turn sees</span></summary>
+    <div class="so-far-cast">
+      <b>Characters</b>
+      <dl>
+        <dt>{{ narrator_label }}</dt><dd>{{ narrator_description or "the first-person narrator, telling the story as “I”" }}{% if narrator_names %} <span class="muted">(also {{ narrator_names }})</span>{% endif %}</dd>
+        {% for c in cast_in_branch %}<dt>{{ c.name }}</dt><dd>{{ c.description or "no description" }}{% if c.aliases %} <span class="muted">(also {{ c.aliases|join(", ") }})</span>{% endif %}</dd>
+        {% else %}<dd class="muted">Pick the branch's characters in Set up.</dd>{% endfor %}
+      </dl>
+    </div>
+    {% for c in state.so_far %}
+    <div class="so-far-chapter">
+      <b>Chapter {{ c.number }}: {{ c.range.title }}</b> <span class="muted">{{ c.owner.name }}</span>
+      {% if not c.current %}<span class="badge fallback">{{ 'summary outdated' if c.summary else 'no summary' }}</span>{% endif %}
+      {{ tally_line(c.tally, c.summary.beats|length if c.summary else 0) }}
+      {% if c.summary %}<ul{{ ' class="muted"' if not c.current }}>{% for beat in c.summary.beats %}<li>{{ beat }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+    {% else %}<p class="empty">No chapters before the branch point.</p>{% endfor %}
+  </details>
+
+  {# Each scene: its direction, which plans it again, then its turns, each saving itself on change. A scene with a job
+     queued or running is read-only until the job lands. #}
+  <section class="card" id="scenes">
+    <h3>Scenes</h3>
+    {% if mix %}<p class="muted">A scene plans about {{ mix[0] }} narration and {{ mix[1] }} dialogue turns, mixed as the parent mixes them; a turn is one paragraph.</p>{% endif %}
+    {% for row in scenes %}{% set s = row.scene %}{% set busy_scene = row.progress != "" %}
+    <div class="scene" id="scene-{{ s.id }}">
+      <form class="row scene-head" id="scene-head-{{ s.id }}" hx-post="{{ base }}/scenes/{{ s.id }}/plan" hx-target="#narrative" hx-swap="morph:outerHTML"
+            hx-confirm="Plan scene {{ row.n }} again? Its turns are replaced.">
+        <span class="muted">{{ row.n }}</span>
+        <input class="grow" id="direction-{{ s.id }}" name="direction" value="{{ s.direction }}" aria-label="Direction for scene {{ row.n }}" {{ 'readonly' if busy_scene }}>
+        {% if row.progress %}<span class="badge rendering">{{ row.progress }}</span>{% endif %}
+        {% if s.turns and not row.written %}<button type="button" class="small primary" hx-post="{{ base }}/scenes/{{ s.id }}/write" hx-confirm="unset"
+                hx-target="#narrative" hx-swap="morph:outerHTML" {{ 'disabled' if busy_scene }} title="The writer writes the turns without text; it has to be running">Write</button>{% endif %}
+        <button class="small" {{ 'disabled' if busy_scene }} title="Llama plans the scene again from this direction">Plan again</button>
+        <button class="small" name="write" value="1" {{ 'disabled' if busy_scene }} title="Plans it again, then writes it">Plan &amp; write</button>
+        <button type="button" class="small danger" hx-post="{{ base }}/scenes/{{ s.id }}/delete" hx-target="#narrative" hx-swap="morph:outerHTML"
+                hx-confirm="Delete scene {{ row.n }} and its turns?" {{ 'disabled' if busy_scene }}>Delete</button>
+      </form>
+      {% if s.problems %}<ul class="problems">{% for p in s.problems %}<li>Plan: {{ p }}</li>{% endfor %}</ul>{% endif %}
+      <ol class="turns">
+        {% for t in s.turns %}
+        <li class="turn{{ ' unwritten' if not t.text }}" id="turn-{{ s.id }}-{{ t.id }}" style="border-left-color: {{ speaker_color(t.speaker, cast_speakers) }}">
+          <form id="turn-form-{{ s.id }}-{{ t.id }}" hx-post="{{ base }}/scenes/{{ s.id }}/turns" hx-trigger="change" hx-target="#narrative" hx-swap="morph:outerHTML">
+            <input type="hidden" name="turn" value="{{ t.id }}">
+            <div class="row">
+              <select name="speaker" aria-label="Who has turn {{ loop.index }}" {{ 'disabled' if busy_scene }}>
+                {% for who in speakers %}<option value="{{ who }}" {{ 'selected' if who == t.speaker }}>{{ speaker_labels[who] }}</option>{% endfor %}
+                {% if t.speaker not in speakers %}<option selected>{{ t.speaker }}</option>{% endif %}
+              </select>
+              <select name="kind" aria-label="Kind of turn {{ loop.index }}" {{ 'disabled' if busy_scene }}>
+                {% for kind in ("narration", "dialogue") %}<option {{ 'selected' if kind == t.kind }}>{{ kind }}</option>{% endfor %}
+              </select>
+              {% if t.kind == "dialogue" %}<select name="delivery" aria-label="How turn {{ loop.index }} sounds" {{ 'disabled' if busy_scene }}>
+                {% for d in deliveries %}<option {{ 'selected' if d == t.delivery }}>{{ d }}</option>{% endfor %}
+              </select>{% endif %}
+              <span class="grow"></span>
+              <button type="button" class="small" hx-post="{{ base }}/scenes/{{ s.id }}/plan" hx-vals='{"start": "{{ t.id }}"}'
+                      hx-include="#direction-{{ s.id }}" hx-target="#narrative" hx-swap="morph:outerHTML" {{ 'disabled' if busy_scene }}
+                      hx-confirm="Plan scene {{ row.n }} again from turn {{ loop.index }}, with the direction above? This turn and the ones after it are replaced."
+                      title="Keeps the turns before this one and plans the rest again from the scene's direction; change the direction first to steer it">↺ from here</button>
+              <button type="button" class="small" hx-post="{{ base }}/scenes/{{ s.id }}/write" hx-target="#narrative" hx-swap="morph:outerHTML"
+                      {{ 'disabled' if busy_scene }} title="The writer writes this turn's paragraph{{ ' again, replacing it' if t.text }}">{{ "Rewrite" if t.text else "Write" }}</button>
+              {% if t.text %}<button type="button" class="small" hx-post="{{ base }}/scenes/{{ s.id }}/write" hx-vals='{"extend": "1"}'
+                      hx-target="#narrative" hx-swap="morph:outerHTML" {{ 'disabled' if busy_scene }}
+                      title="The writer carries this paragraph on from where it stops, keeping what's there">Continue</button>{% endif %}
+              <button type="button" class="small" onclick="copyPrompt('{{ base }}/scenes/{{ s.id }}/prompt/{{ t.id }}', this)"
+                      title="Copies what writing this turn sends the writer">Copy prompt</button>
+              <button type="button" class="small danger" name="action" value="delete" hx-post="{{ base }}/scenes/{{ s.id }}/turns"
+                      hx-target="#narrative" hx-swap="morph:outerHTML" {{ 'disabled' if busy_scene }} title="Delete this turn">✕</button>
+            </div>
+            <input class="intent" name="intent" value="{{ t.intent }}" aria-label="What happens in turn {{ loop.index }}" {{ 'readonly' if busy_scene }}>
+            <textarea name="text" rows="{{ [((t.text|length) / 110)|round(0, 'ceil')|int + 1, 2]|max }}" aria-label="Paragraph for turn {{ loop.index }}"
+                      placeholder="Not written yet; Write fills it, or type your own paragraph" {{ 'readonly' if busy_scene }}>{{ t.text }}</textarea>
+            {% if t.problems %}<ul class="problems">{% for p in t.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+          </form>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if not busy_scene %}
+      <form class="row turn-add" id="turn-add-{{ s.id }}" hx-post="{{ base }}/scenes/{{ s.id }}/turns" hx-target="#narrative" hx-swap="morph:outerHTML">
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="turn" value="{{ s.turns[-1].id if s.turns else '' }}">
+        <select name="speaker" aria-label="Who has the new turn">{% for who in speakers %}<option value="{{ who }}">{{ speaker_labels[who] }}</option>{% endfor %}</select>
+        <select name="kind" aria-label="Kind of the new turn"><option>narration</option><option>dialogue</option></select>
+        <input class="grow" name="intent" placeholder="A turn of your own at the end: what happens in it" required>
+        <button class="small">Add turn</button>
+      </form>
+      {% endif %}
+    </div>
+    {% else %}<p class="empty">No scenes yet. Say where the story goes first.</p>{% endfor %}
+
+    <form id="next-scene" hx-post="{{ base }}/scenes" hx-target="#narrative" hx-swap="morph:outerHTML">
+      <label class="block">{{ "Next" if scenes else "First" }}, the story heads…
+        <textarea name="direction" rows="2" placeholder="As loosely as you like: “Holmes looks for another way in, maybe the window”"
+                  {{ 'disabled' if not can_start }}></textarea></label>
+      <div class="row">
+        <button class="primary" name="write" value="1" {{ 'disabled' if not can_start or state.reasons }} title="Llama plans the scene's turns, then the writer writes them; both have to be running">Plan &amp; write</button>
+        <button {{ 'disabled' if not can_start or state.reasons }} title="Llama plans the scene's turns for you to edit before writing">Plan only</button>
+        {% if not can_start %}<span class="muted">Write or delete scene {{ scenes|length }} first; each scene carries on from the text before it.</span>{% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="card" id="into-pipeline">
+    <h3>Into the pipeline</h3>
+    <div class="row">
+      <button class="primary" hx-post="{{ base }}/use" hx-target="#narrative" hx-swap="morph:outerHTML" {{ 'disabled' if not all_written }}
+              {% if has_text %}hx-confirm="Replace the branch's script with the scenes as written now? Script edits are lost and its chapters are reset to one."{% endif %}
+              title="Makes the scenes the branch's text and script, with each turn's speaker and delivery, so the pipeline carries on from chunk">Use as the branch's script</button>
+      {% if text_stale %}<span class="badge fallback" title="The scenes changed after the branch's script was made">script older than the scenes</span>{% endif %}
+      {% if has_text %}<a href="/story/{{ name|urlencode }}/run">Run the pipeline</a> · <a href="/story/{{ name|urlencode }}/script">Script</a>{% endif %}
+      {% if not all_written %}<span class="muted">once every scene is written</span>{% endif %}
+    </div>
+  </section>
+</div>

@@ -1,0 +1,21 @@
+{% set d = delivery or d %}
+{% set rows = previews if previews is defined else card.previews %}
+<div class="preview-list" id="delivery-preview-list-{{ d }}">
+  {% for row in rows %}{% set p = row.p %}
+  <div class="preview-row" id="preview-{{ p.file|replace('.wav', '')|slug }}">
+    <audio controls preload="none" src="{{ media_url(row.path) }}"></audio>
+    <div class="grow">
+      <div>“{{ p.line }}”</div>
+      <div class="preview-meta">
+        {% if row.current %}<span class="badge ok" title="Made with the prompt configured now">current prompt</span>{% endif %}
+        {% if row.saved %}<span class="badge" title="Made with the prompt in the saved {{ clip_file(d) }}">saved clip</span>{% endif %}
+        {% if not row.current and not row.saved %}<span class="badge muted" title="Made with a prompt since changed">older prompt</span>{% endif %}
+        <code title="Prompt fingerprint: its segments, their ranges and the EQ">{{ p.prompt }}</code>
+        <span>{{ p.made_at }}</span>
+      </div>
+    </div>
+    <button type="button" class="small danger" hx-post="/voices/{{ voice|urlencode }}/deliveries/{{ d }}/previews/{{ p.file|urlencode }}/delete"
+            hx-target="closest .preview-row" hx-swap="delete" title="Delete this preview and its audio">✕</button>
+  </div>
+  {% endfor %}
+</div>

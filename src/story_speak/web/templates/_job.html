@@ -1,0 +1,25 @@
+{% set job = panel.job if panel else none %}
+<section class="card" id="job" hx-get="/job"
+         hx-trigger="state-changed from:body, job-started from:body"
+         hx-swap="morph:outerHTML">
+  <div class="row">
+    <h3>Job</h3>
+    {% if job and job.status == "running" %}<button class="danger" hx-post="/jobs/{{ job.id }}/stop" hx-target="#job" hx-swap="outerHTML">Stop job</button>{% endif %}
+    <label class="inline" title="Turns off when you scroll up, and back on at the bottom"><input type="checkbox" id="follow-job" checked hx-preserve> Autoscroll</label>
+  </div>
+  {% if note is defined and note %}<p class="note">{{ note }}</p>{% endif %}
+  {% if job %}
+  <p>
+    <b>{{ job.label }}</b>: {{ job.status }}{% if job.message %} · {{ job.message }}{% endif %}
+    · started {{ panel.started }}{% if job.log %} · log <code>{{ job.log }}</code>{% endif %}
+  </p>
+  <pre class="log" data-follow="follow-job">{{ panel.tail }}</pre>
+  {% else %}<p class="empty">No job has run yet.</p>{% endif %}
+  {% if panel and panel.queued %}
+  <h3>Queued</h3>
+  {% for queued in panel.queued %}
+  <div class="row"><span>{{ ", ".join(queued.step_names) }} on <b>{{ queued.subject }}</b></span>
+    <button class="small" hx-post="/jobs/{{ queued.id }}/stop" hx-target="#job" hx-swap="outerHTML">Cancel</button></div>
+  {% endfor %}
+  {% endif %}
+</section>

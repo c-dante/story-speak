@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar"><a class="button" href="">Refresh</a></div>
+<dialog id="chapters-help">
+  <h3>Chapters</h3>
+  <p>A chapter names a range of the story's original paragraphs, from where it starts to where the next one starts.
+    They organize the story and seed generation; the passes still run over the whole story, and nothing in the audio
+    changes at a chapter start.</p>
+  <ul>
+    <li>Suggest finds break marks (***, ---) and heading lines (Chapter 3, Part II). Split a chapter from its
+      paragraph range (¶ 278–290), which lists its paragraphs with a Split here on each, or with "Start a chapter
+      here" on a Clean card; join one back with Merge with previous.</li>
+    <li>Each chip on a chapter counts what's left in that pass within the chapter, and opens its tab filtered to the
+      chapter and to that work. Chapters stay in story order; the chips above them hide or show the chapters with work
+      in a pass (shift+click shows only those).</li>
+    <li>The buttons act on just the chapter's paragraphs or chunks: re-attribute, re-chunk, render the chunks that
+      aren't current, and stitch it as its own mp3.</li>
+  </ul>
+  <form method="dialog" id="chapters-help-close"><button>Close</button></form>
+</dialog>
+{% include "_chapters.html" %}
+{% endblock %}

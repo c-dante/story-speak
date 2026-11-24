@@ -1,0 +1,19 @@
+{% from "_macros.html" import note_line %}
+<details class="card" id="pronunciations" data-remember="{{ name }}" {% if oob %}hx-swap-oob="true"{% endif %} {{ "open" if respellings or sounds_like or note is defined }}>
+  <summary><b>Pronunciations</b> · {{ respellings.count("\n") + 1 if respellings else 0 }} respellings · {{ sounds_like.count("\n") + 1 if sounds_like else 0 }} sound-alikes</summary>
+  <form id="pronunciations-form" hx-post="/story/{{ name|urlencode }}/pronunciations" hx-target="#pronunciations" hx-swap="outerHTML">
+    <label>Respellings
+      <span class="muted">For words Chatterbox says wrong every time, usually names. Each line is <code>word = respelling</code>,
+        e.g. <code>Lestrade = Les-trahd</code>. Only the text sent to TTS changes, and the word check takes hearing the respelling
+        as the word. Saving marks the chunks that use them outdated. A one-off slip is better fixed by re-rendering the chunk.</span>
+      <textarea name="respellings" rows="4" placeholder="Lestrade = Les-trahd">{{ respellings }}</textarea></label>
+    <label>Sounds like
+      <span class="muted">For words said right that the word check hears as another spelling. Each line is a set of words
+        it takes as the same word, with <code>~</code> between them, e.g. <code>uh ~ uhhh ~ ah</code>. Lines that share a
+        word join into one. Only the word check changes; nothing re-renders. Respellings above already count, so there's
+        no need to list them here too.</span>
+      <textarea name="sounds_like" rows="4" placeholder="uh ~ uhhh ~ ah">{{ sounds_like }}</textarea></label>
+    <button class="primary">Save pronunciations</button>
+  </form>
+  {% if note is defined and note %}<p>{{ note_line(note) }}</p>{% endif %}
+</details>

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import jump_links, speaker_label, carry_button %}
+{% block content %}
+{% set base = "/story/" ~ name|urlencode %}
+{% set clean_row = row %}
+<div class="toolbar">
+  {% if previous is not none %}<a class="button" href="{{ base }}/paragraph/{{ previous }}" title="Paragraph {{ previous }}">◀ Previous</a>{% endif %}
+  <b>Paragraph {{ original_number }}</b> <span class="muted">of {{ count }}{% if in_chapter %} · <a href="{{ base }}/chapters#chapter-{{ in_chapter.start }}">{{ in_chapter.title }}</a>{% endif %}</span>
+  {% if next is not none %}<a class="button" href="{{ base }}/paragraph/{{ next }}" title="Paragraph {{ next }}">Next ▶</a>{% endif %}
+  <span class="grow"></span>
+  <button type="button" class="small" onclick="document.getElementById('paragraph-help').showModal()" title="How this page works">ⓘ</button>
+</div>
+<dialog id="paragraph-help">
+  <h3>Paragraph</h3>
+  <p>Every text layer of one paragraph of the story, top to bottom in the order the passes make them: the original
+    and cleaned text, the segments clean's text was split into, the script lines, and the chunks' text. Fix a problem
+    on the layer it comes from; the rest of the page redraws from the files after each save.</p>
+  <ul>
+    <li>A change to an earlier layer reaches the later ones only when their pass runs. The out-of-date line names what
+      has to run for this paragraph, with a button for each: segment and chunk need no model, attribute needs llama.</li>
+    <li>Clean can split one paragraph into several, so one original paragraph can hold several segment paragraphs,
+      each with its own number on the Segments, Script and Chunks tabs.</li>
+    <li>Audio isn't here: open the paragraph on the Chunks tab to listen and render.</li>
+  </ul>
+  <form method="dialog" id="paragraph-help-close"><button>Close</button></form>
+</dialog>
+
+{% set stale = (not segmented) or to_attribute or to_chunk %}
+<div class="card{{ ' flagged' if stale }}" id="paragraph-status">
+  {% if not segmented %}<span class="badge fallback">segment out of date</span> The cleaned text changed since segment ran, so the
+    layers below wait for it.
+    <button class="small" hx-post="{{ base }}/run/segment" hx-target="next .note-slot" hx-swap="innerHTML" title="Splits the cleaned text into spans again. No model.">Run segment</button>
+  {% else %}
+    {% if to_attribute %}<span class="badge warn">to attribute again</span> paragraph {{ to_attribute }}
+      <button class="small" hx-post="{{ base }}/reattribute" hx-vals='{"paragraphs": "{{ to_attribute }}"}' hx-target="next .note-slot" hx-swap="innerHTML"
+              title="Attributes just {{ to_attribute }} again; llama has to be running">Attribute</button>
+      {{ carry_button(name, class="small", paragraphs=to_attribute) }}{% endif %}
+    {% if to_chunk %}<span class="badge fallback">script changed since chunking</span> paragraph {{ to_chunk }}
+      <button class="small" hx-post="{{ base }}/run/chunk" hx-target="next .note-slot" hx-swap="innerHTML"
+              title="Chunks every paragraph whose script changed. No model.">Run chunk</button>{% endif %}
+    {% if not stale %}<span class="badge ok">text up to date</span> Every text layer comes from the one above it.{% endif %}
+  {% endif %}
+  <span class="note-slot"></span>
+  {% for card in questions %}<div><span class="badge warn">question</span> <a href="{{ base }}/questions">{{ card.question.title }}</a></div>{% endfor %}
+</div>
+
+<h3>Clean</h3>
+{% with row = clean_row, editing = false, note = none %}{% include "_clean_card.html" %}{% endwith %}
+
+{% if segmented %}
+<h3>Segments</h3>
+{% for segment in segment_rows %}{% with row = segment %}{% include "_paragraph.html" %}{% endwith %}
+{% else %}<p class="empty">No segments for this paragraph. Clean left it empty, or segment hasn't run.</p>{% endfor %}
+
+<h3>Script</h3>
+{% for line_row in script_rows %}{% with row = line_row %}{% include "_script_paragraph.html" %}{% endwith %}
+{% else %}<p class="empty">No script yet. Run attribute.</p>{% endfor %}
+
+<h3>Chunks</h3>
+{% for item in chunk_rows %}{% set c = item.chunk %}
+<div class="card chunk-text" id="paragraph-chunk-{{ item.number }}">
+  <a class="badge" href="{{ base }}/chunks?at={{ c.paragraph }}#chunk-{{ item.number }}" title="Listen to chunk {{ item.number }} on the Chunks tab">{{ item.number }}</a>
+  <b style="color: {{ speaker_color(c.speaker, speakers, c.kind) }}">{{ speaker_label(c.speaker, narrator_name) if c.kind == "dialogue" else c.speaker }}</b> <span class="delivery">{{ c.delivery }}</span>
+  {{ c.text }}
+</div>
+{% else %}<p class="empty">No chunks yet. Run chunk.</p>{% endfor %}
+{% endif %}
+{% endblock %}

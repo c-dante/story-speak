@@ -1,0 +1,14 @@
+{% from "_macros.html" import note_line %}
+<div id="lab-deliveries" hx-get="/voices/{{ voice|urlencode }}/deliveries" hx-trigger="lab-changed from:body, voice-jobs-changed from:body"
+     hx-swap="morph:outerHTML">
+  {% if cards %}<div class="row">
+    <span class="grow"></span>
+    <button type="button" hx-post="/voices/{{ voice|urlencode }}/transcribe-deliveries" hx-target="#lab-deliveries" hx-swap="outerHTML"
+            title="Whisper on every delivery segment with no transcript or a stale one, in one job">Transcribe all segments</button>
+    <button type="button" hx-post="/voices/{{ voice|urlencode }}/speak-deliveries" hx-target="#lab-deliveries" hx-swap="morph:outerHTML"
+            title="Speak each delivery's test line in Turbo, for every delivery long enough with no preview of its current prompt, in one job">Speak all</button>
+  </div>{% endif %}
+  {% if note %}<p>{{ note_line(note) }}</p>{% endif %}
+  {% for card in cards %}{% include "_lab_delivery.html" %}{% else %}
+  <p class="empty">No segments in a delivery yet. Pick a delivery on a segment above and Add it.</p>{% endfor %}
+</div>

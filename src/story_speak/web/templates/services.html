@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Model services</h2>
+<div class="columns">
+  {% for service in services %}{% with note = none %}{% include "_service.html" %}{% endwith %}{% endfor %}
+</div>
+{% endblock %}

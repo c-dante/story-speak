@@ -1,0 +1,12 @@
+{% set unheard = segments|selectattr("state", "equalto", "unreviewed")|list|length %}
+{% set played = segments|selectattr("state", "equalto", "listened")|list|length %}
+{% set rejected = segments|selectattr("state", "equalto", "rejected")|list|length %}
+<div id="lab-chips" class="filters" hx-get="/voices/{{ voice|urlencode }}/sources/{{ source.id }}/chips"
+     hx-trigger="segments-changed from:body, lab-changed from:body" hx-swap="morph:outerHTML">
+  <button type="button" class="chip filter" data-lab-filter="unreviewed" title="Show or hide unplayed segments; shift+click to show only these"><span class="swatch unreviewed"></span>unplayed <b>{{ unheard }}</b></button>
+  <button type="button" class="chip filter" data-lab-filter="listened" title="Show or hide played segments; shift+click to show only these"><span class="swatch listened"></span>played <b>{{ played }}</b></button>
+  {% for row in coverage %}<button type="button" class="chip tone filter {{ 'empty' if not row.enough }}" style="--tone: {{ delivery_colors[row.delivery] }}" data-lab-filter="delivery:{{ row.delivery }}"
+    title="{{ row.segments }} segments in {{ row.delivery }}, joining to {{ row.seconds }} s{{ '' if row.enough else ' (a reference needs 6 s; dashed until then)' }}{{ '; ' ~ clip_file(row.delivery) ~ ' saved' if row.file }}{{ '; disabled, so stories use another delivery' if row.disabled }}. Click to show or hide them; shift+click to show only these.">
+    {{ row.delivery }}{{ ' ⊘' if row.disabled else (' ✓' if row.file) }} <b>{{ row.segments }}</b>{% if row.segments %}<span class="chip-seconds">{{ row.seconds }} s</span>{% endif %}</button>{% endfor %}
+  <button type="button" class="chip filter" data-lab-filter="rejected" title="Show or hide rejected segments; shift+click to show only these"><span class="swatch rejected"></span>rejected <b>{{ rejected }}</b></button>
+</div>

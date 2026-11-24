@@ -1,0 +1,33 @@
+{# A delivery's trim × EQ comparison: one line spoken from each way its clip can be made, same seed, side by side. The
+   line comes from Preview in Turbo's box, whose Compare button fills this in. #}
+<div class="compare" id="delivery-compare-{{ d }}">
+  <span class="htmx-indicator badge rendering" id="delivery-compare-busy-{{ d }}">speaking each trim × EQ take…</span>
+  {% if error %}<p class="note error">{{ error }}</p>{% endif %}
+  {% if compare %}
+  <p class="muted">Trim × EQ, one seed: “{{ compare.line }}”</p>
+  <table class="compare-grid">
+    <tr><th></th>{% for eq in compare.eqs %}<th>{{ eq }}</th>{% endfor %}</tr>
+    {% for row in compare.rows %}
+    <tr>
+      <th>trim {{ "on" if row.trim else "off" }}</th>
+      {% for cell in row.cells %}
+      <td class="{{ 'chosen' if cell.chosen }}">
+        {% if cell.take %}<audio id="compare-{{ d }}-{{ 'trim' if cell.trim else 'raw' }}-{{ cell.eq }}" controls preload="none" src="{{ media_url(cell.take) }}"></audio>
+        {% elif cell.short %}<span class="muted">reference too short</span>
+        {% else %}<span class="muted">not spoken yet</span>{% endif %}
+        <div class="compare-meta">
+          <span class="muted" title="This reference's length">{{ cell.seconds }} s</span>
+          {% if cell.chosen %}<span class="badge ok" title="What {{ d }} is set to now">in use</span>
+          {% else %}<button type="button" class="small" hx-post="/voices/{{ voice|urlencode }}/deliveries/{{ d }}/compare/use"
+                  hx-vals='{"trim": "{{ 'true' if cell.trim else 'false' }}", "eq": "{{ cell.eq }}"}' hx-target="#lab-deliveries" hx-swap="morph:outerHTML"
+                  title="Set {{ d }} to trim {{ 'on' if cell.trim else 'off' }} with the {{ cell.eq }} EQ">Use</button>{% endif %}
+        </div>
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </table>
+  <button type="button" class="small" hx-post="/voices/{{ voice|urlencode }}/deliveries/{{ d }}/compare/everywhere" hx-target="#lab-deliveries"
+          hx-swap="morph:outerHTML" title="What suits a recording tends to suit all of its deliveries">Use {{ d }}'s trim and EQ for every delivery</button>
+  {% endif %}
+</div>

@@ -1,0 +1,69 @@
+{% from "_macros.html" import note_line, jump_links %}
+{% macro topic_link(value, label, count) %}
+{% set href = "/story/" ~ name|urlencode ~ "/questions" ~ ("?topic=" ~ value if value else "") %}
+<a class="chip{{ ' active' if value == topic }}" href="{{ href }}" hx-get="{{ href }}" hx-target="#questions" hx-select="#questions"
+   hx-swap="outerHTML" hx-push-url="true"><b>{{ label }}</b> {{ count }}</a>
+{% endmacro %}
+<div id="questions">
+  {% if note is defined %}<p>{{ note_line(note) }}</p>{% endif %}
+  {% if topics %}
+  <div class="chips">
+    {{ topic_link("", "all", total_open) }}
+    {% for value, label, count in topics %}{{ topic_link(value, label, count) }}{% endfor %}
+  </div>
+  {% endif %}
+  {% if cards|length > 1 %}
+  <button class="danger" hx-post="/story/{{ name|urlencode }}/questions/delete" hx-vals='{"topic": "{{ topic }}"}' hx-target="#questions" hx-swap="outerHTML"
+          hx-confirm="Delete all {{ cards|length }} open questions shown?">Delete all shown</button>
+  {% endif %}
+  {% set speaker_cards = cards|selectattr("speaker")|list %}
+  {% if speaker_cards %}
+  <section class="card" id="speaker-questions">
+    <b>{{ speaker_cards|length }} line{{ "s" if speaker_cards|length != 1 }} with an unsure speaker</b> ·
+    <a href="/story/{{ name|urlencode }}/script?show=review">Review them on the Script tab</a>
+    <div class="speaker-rows">
+      {% for card in speaker_cards %}{% set question = card.question %}
+      <div>
+        <a href="/story/{{ name|urlencode }}/script?at={{ card.segment }}#line-{{ question.data.span }}" title="Open this line on the Script tab">¶ {{ card.segment }}</a>
+        <span class="muted">{{ card.guess }}</span>
+        <span>“{{ question.editable }}”</span>
+        <button class="badge-x" title="Outdated or irrelevant: close it without applying anything" hx-post="/story/{{ name|urlencode }}/questions/delete"
+                hx-vals='{{ {"qid": question.id, "topic": topic}|tojson }}' hx-target="#questions" hx-swap="outerHTML">×</button>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% for card in cards if not card.speaker %}{% set question = card.question %}
+  <form class="card" id="question-{{ question.id|slug }}" hx-post="/story/{{ name|urlencode }}/questions" hx-target="#questions" hx-swap="outerHTML">
+    <input type="hidden" name="qid" value="{{ question.id }}">
+    <input type="hidden" name="topic" value="{{ topic }}">
+    <div class="head">{% if card.original is none %}Whole story{% else %}Paragraph {{ card.original }}{{ jump_links(name, "questions", card.segment, card.original) }}{% endif %}</div>
+    <b>{{ question.title }}</b>
+    {% if question.context.strip() %}<pre>{{ question.context.strip() }}</pre>{% endif %}
+    <div class="options">
+      {% for option in question.options %}
+      <label class="inline"><input type="radio" name="choice" value="{{ option.key }}" {{ 'checked' if option.key == question.default }}>
+        {{ option.label }}{{ " (uses the text box)" if option.input }}
+        {% if card.effects[option.key] %}<span class="muted">: {{ card.effects[option.key] }}</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+    {% if question.options|selectattr("input")|list %}<textarea name="text" rows="4">{{ question.editable }}</textarea>{% endif %}
+    <button class="primary">Apply</button>
+    <button type="button" class="danger" hx-post="/story/{{ name|urlencode }}/questions/delete" hx-target="#questions" hx-swap="outerHTML"
+            title="Outdated or irrelevant: close it without applying anything">Delete</button>
+  </form>
+  {% else %}{% if not speaker_cards %}<p class="empty">No open {{ "questions" if not topic else "questions on " ~ topic }}.</p>{% endif %}{% endfor %}
+
+  {% if answered %}
+  <details id="question-history" data-remember="{{ name }}">
+    <summary>Answered, settled and deleted · {{ answered|length }}</summary>
+    {% for row in answered %}
+    <div class="muted">
+      <span class="badge">{{ 'deleted' if row.status == 'discarded' else row.status }}</span> {{ row.question.title }}
+      {% if row.answer %}· answer: <span class="badge">{{ row.answer.choice }}</span>{% endif %}
+    </div>
+    {% endfor %}
+  </details>
+  {% endif %}
+</div>

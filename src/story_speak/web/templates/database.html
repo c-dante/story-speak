@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% set base = "/debug/db/" ~ kind ~ "/" ~ folder.name|urlencode %}
+{% block content %}
+<h2><a href="/debug/db">Databases</a> › {{ folder.name }}</h2>
+<section class="card">
+  <p class="muted"><code>{{ summary.path }}</code> · {{ summary.collections }} collections · {{ summary.rows }} rows ·
+    {{ (summary.bytes / 1024)|round(1) }} KB</p>
+  {% if orphans %}
+  <h3>Orphaned records</h3>
+  <p class="muted">These name a file that's no longer in the folder, most likely deleted by hand.</p>
+  <table class="data">
+    <tr><th>Collection</th><th>Row</th><th>Missing file</th></tr>
+    {% for o in orphans %}<tr><td>{{ o.collection }}</td><td>{{ o.key if o.key is not none else "(whole record)" }}</td><td><code>{{ o.missing }}</code></td></tr>{% endfor %}
+  </table>
+  <form method="post" action="{{ base }}/orphans" onsubmit="return confirm('Remove {{ orphans|length }} orphaned records from {{ folder.name }}?')">
+    <button class="danger small">Clear {{ orphans|length }} orphaned records</button>
+  </form>
+  {% else %}<p class="muted">No orphaned records: every record that names a file still has it.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h3>Collections</h3>
+  <table class="data">
+    <tr><th>Name</th><th>Rows</th><th>Size (KB)</th><th>Changed</th></tr>
+    {% for c in collections %}
+    <tr{{ ' class="current"' if c.name == collection }}>
+      <td><a href="{{ base }}?{{ {'collection': c.name}|qs }}#rows">{{ c.name }}</a></td>
+      <td class="number">{{ c.rows }}</td>
+      <td class="number">{{ (c.bytes / 1024)|round(1) }}</td>
+      <td>{{ c.changed }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if collection %}
+<section class="card" id="rows">
+  <div class="row">
+    <h3 class="grow">{{ collection }}</h3>
+    {% if offset %}<a class="button small" href="{{ base }}?{{ {'collection': collection, 'offset': [offset - page_rows, 0]|max}|qs }}#rows">◀ Previous</a>{% endif %}
+    <span class="muted">rows {{ offset + 1 }}–{{ offset + rows|length }}</span>
+    {% if rows|length == page_rows %}<a class="button small" href="{{ base }}?{{ {'collection': collection, 'offset': offset + page_rows}|qs }}#rows">Next ▶</a>{% endif %}
+  </div>
+  {% for key, seq, body in rows %}
+  <details class="db-row"><summary><b>{{ key if key else "(document)" }}</b> <span class="muted">#{{ seq }} · {{ body|length }} chars</span></summary>
+    <pre>{{ body }}</pre></details>
+  {% else %}<p class="muted">No rows.</p>{% endfor %}
+</section>
+{% endif %}
+
+<section class="card" id="query">
+  <h3>Query</h3>
+  <p class="muted">One SQL statement on a read-only connection, up to 500 rows. Tables: <code>collections(name, changed_at)</code>
+    and <code>records(name, key, seq, body)</code>; <code>body</code> is JSON, so <code>json_extract</code> and
+    <code>json_each</code> work on it.</p>
+  <div class="row">{% for label, query in examples.items() %}<a class="chip" href="{{ base }}?{{ {'sql': query}|qs }}#query">{{ label }}</a>{% endfor %}</div>
+  <form method="get" action="{{ base }}#query">
+    <textarea name="sql" rows="4" class="code" aria-label="SQL query">{{ sql }}</textarea>
+    <button class="primary small">Run</button>
+  </form>
+  {% if error %}<p class="note error">{{ error }}</p>{% endif %}
+  {% if result %}{% set columns, found = result %}
+  <table class="data">
+    <tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr>
+    {% for row in found %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+  <p class="muted">{{ found|length }} rows{{ " (stopped at 500)" if found|length == 500 }}.</p>
+  {% endif %}
+</section>
+{% endblock %}

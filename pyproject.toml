@@ -1,0 +1,44 @@
+[project]
+name = "story-speak"
+version = "0.1.0"
+description = "Turns an imported text story into a multi-voice narration, through Chatterbox and llama.cpp over HTTP"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "cmudict>=1.0",
+    "fastapi>=0.115",
+    "faster-whisper>=1.0",
+    "httpx>=0.28",
+    "huggingface-hub>=0.25",
+    "jinja2>=3.1",
+    "librosa>=0.11",
+    "nemo-text-processing>=1.2.0",
+    "numpy>=1.26",
+    "pydantic>=2.10",
+    "pyinstrument>=5",
+    "python-multipart>=0.0.18",
+    "soundfile>=0.12",
+    "uvicorn>=0.30",
+]
+
+[project.scripts]
+story-speak = "story_speak.web.app:main"
+story-pipeline = "story_speak.pipeline:main"
+story-lab = "story_speak.lab.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+extraPaths = ["src", "tests"]

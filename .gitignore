@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.wav
+story-samples/
+work/
+voices/
+claude-work/
+claude-voices/

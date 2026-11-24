@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Voice effects</h2>
+<p class="muted">Each effect is a chain of audio transforms a speaker's lines can go through, set as a speaker's base effect
+  on the Cast tab or from any line with ♪ on the Script tab. Strength scales the chain from nothing at 0 to as built at 1;
+  a ± effect also runs to -1, the other way. Effects are shared by every story, and changing one changes how it sounds
+  wherever it's used, with nothing to render again. Saved in {{ library_path }}.</p>
+<div class="effects-page">
+  <nav class="card effect-list" aria-label="Effects">
+    {% for e in effects %}<a href="/effects?edit={{ e.name|urlencode }}" class="{{ 'active' if e.name == original }}">
+      <b>{{ e.name }}{{ " ±" if e.signed }}</b><small class="muted">{{ e.description }}</small></a>{% endfor %}
+    <a class="button" href="/effects/new">+ New effect</a>
+  </nav>
+  <section class="card grow">{% include "_effect_editor.html" %}</section>
+</div>
+{% endblock %}

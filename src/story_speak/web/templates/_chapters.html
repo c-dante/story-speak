@@ -1,0 +1,133 @@
+{% from "_macros.html" import note_line, tally_line %}
+{% macro chapter_card(row) %}{% set r = row.range %}{% set base = "/story/" ~ name|urlencode ~ "/chapters" %}
+<section class="card chapter" id="chapter-{{ r.start }}" data-filter="{{ row.filters }}">
+  <div class="row">
+    <form class="grow" id="chapter-title-{{ r.start }}" hx-post="{{ base }}" hx-trigger="change, submit" hx-target="#chapters" hx-swap="morph:outerHTML">
+      <input type="hidden" name="action" value="title"><input type="hidden" name="start" value="{{ r.start }}">
+      <input name="title" value="{{ r.chapter.title }}" placeholder="Chapter {{ r.number }}" aria-label="Title of chapter {{ r.number }}">
+    </form>
+    {% if r.segments %}{% set first = r.segments|min %}<a class="button small" href="/story/{{ name|urlencode }}/script?at={{ first }}#script-{{ first }}"
+      title="Open the Script tab at this chapter's first paragraph">Script</a>{% endif %}
+    {% if r.start %}<button class="small" hx-post="{{ base }}" hx-vals='{"action": "merge", "start": "{{ r.start }}"}' hx-target="#chapters" hx-swap="morph:outerHTML"
+      hx-confirm="Join {{ r.title }} into the chapter before it? That chapter keeps its title.">Merge with previous</button>{% endif %}
+  </div>
+  <details class="split" id="split-{{ r.start }}">
+    <summary title="Original paragraphs, as numbered on the Clean tab: open to split the chapter">¶ {{ r.start }}{{ "–" ~ (r.end - 1) if r.end - 1 > r.start }}
+      <span class="muted">· split</span></summary>
+    <div class="split-list">
+      {% for p, opening in row.openings %}
+      <div class="split-row">
+        <a class="muted" href="/story/{{ name|urlencode }}/paragraph/{{ p }}" title="Every text layer of paragraph {{ p }} on one page">¶ {{ p }}</a>
+        <span class="opening">{{ opening }}</span>
+        {% if not loop.first %}<button class="small" hx-post="{{ base }}" hx-vals='{"action": "split", "start": "{{ p }}"}' hx-target="#chapters"
+          hx-swap="morph:outerHTML" title="Start a new chapter at paragraph {{ p }}; {{ r.title }} ends just before it">Split here</button>{% else %}<span></span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+  <div class="chips-inline">
+    {% for cell in row.cells %}
+    <a class="chip {{ 'attention' if cell.count else 'done' }}" href="/story/{{ name|urlencode }}/{{ cell.tab }}?{{ dict(cell.params, chapter=r.number)|qs }}"
+       title="{{ cell.name|capitalize }} in this chapter: open the {{ cell.tab|capitalize }} tab filtered to it"><b>{{ cell.name }}</b> {{ cell.label }}</a>
+    {% endfor %}
+  </div>
+  {{ tally_line(row.tally, row.summary.beats|length if row.summary else 0) }}
+  {% if row.speakers %}<p class="speakers">{% for s in row.speakers %}<b style="color: {{ speaker_color(s, cast_speakers) }}">{{ s }}</b>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if row.summary %}
+  {% if row.summary.blurb %}<p class="blurb{{ ' muted' if not row.summary_current }}">{{ row.summary.blurb }}</p>{% endif %}
+  {% if not row.summary_current %}<span class="badge fallback" title="{{ 'Its script changed since the summary was made' if row.summary.blurb else 'Made before descriptions existed; summarize again for one' }}">summary outdated</span>{% endif %}
+  {% if row.summary.edited %}<span class="badge ok" title="You corrected this summary by hand; summarizing again replaces it">edited</span>{% endif %}
+  <details class="beats" id="beats-{{ r.start }}"><summary class="reviewed">beats <span class="muted">spoilers, for generation and continuity</span></summary>
+    <ul{{ ' class="muted"' if not row.summary_current }}>{% for beat in row.summary.beats %}<li>{{ beat }}</li>{% endfor %}</ul>
+    <details class="edit-summary" id="edit-summary-{{ r.start }}"><summary class="reviewed">edit <span class="muted">fix what llama got wrong</span></summary>
+      <form id="summary-form-{{ r.start }}" hx-post="{{ base }}" hx-target="#chapters" hx-swap="morph:outerHTML">
+        <input type="hidden" name="action" value="summary"><input type="hidden" name="start" value="{{ r.start }}">
+        <label class="block">Description <textarea name="blurb" rows="2" required>{{ row.summary.blurb }}</textarea></label>
+        <label class="block">Beats <span class="muted">one per line</span>
+          <textarea name="beats" rows="{{ [row.summary.beats|length + 1, 4]|max }}" required>{{ row.summary.beats|join("\n") }}</textarea></label>
+        <button class="small primary">Save summary</button>
+      </form>
+    </details>
+  </details>
+  {% endif %}
+  <div class="row">
+    <button class="small" hx-post="{{ base }}/{{ r.number }}/attribute" hx-target="next .note-slot" hx-swap="innerHTML"
+            hx-confirm="Attribute {{ r.title }} again? Hand edits to its lines are replaced.">Re-attribute</button>
+    <button class="small" hx-post="{{ base }}/{{ r.number }}/chunk" hx-target="next .note-slot" hx-swap="innerHTML"
+            title="Splits and normalizes this chapter's script into chunks again. No model.">Re-chunk</button>
+    {% if row.not_current %}<button class="small" hx-post="{{ base }}/{{ r.number }}/render" hx-target="next .note-slot" hx-swap="innerHTML"
+            title="Renders chunks {{ row.not_current }} as fresh takes; Chatterbox has to be running">Render what's not current</button>{% endif %}
+    {% if row.chunks %}<button class="small" hx-post="{{ base }}/{{ r.number }}/stitch" hx-target="next .note-slot" hx-swap="innerHTML"
+            title="Stitches chunks {{ row.chunks }} into their own mp3 under parts/">Stitch as a part</button>{% endif %}
+    {% if row.summarizable %}<button class="small" hx-post="{{ base }}/{{ r.number }}/summarize" hx-target="next .note-slot" hx-swap="innerHTML"
+            {% if row.summary and row.summary.edited %}hx-confirm="Summarize {{ r.title }} again? Your edits to its summary are replaced."{% endif %}
+            title="Writes this chapter's description and story beats from its script; llama has to be running">{{ "Summarize again" if row.summary else "Summarize" }}</button>
+    {% else %}<span class="muted" title="A summary is written from the script">summarize once every paragraph is attributed</span>{% endif %}
+    <span class="note-slot"></span>
+  </div>
+  <div class="row goes-on">
+    <span class="muted">From here:</span>
+    {% if row.next %}<a href="#chapter-{{ row.next.start }}">→ {{ row.next.title }}</a>{% else %}<span class="muted">the end</span>{% endif %}
+    {% for branch_name, branch_title in row.branches %}<a href="/story/{{ branch_name|urlencode }}/lab">↳ {{ branch_title }}</a>{% endfor %}
+    <form id="branch-from-{{ r.start }}" class="inline" hx-post="/story/{{ name|urlencode }}/branches" hx-target="next .note-slot" hx-swap="innerHTML">
+      <input type="hidden" name="start" value="{{ r.start }}">
+      <input name="title" placeholder="Title of a new branch" aria-label="Title of a new branch after {{ r.title }}" required>
+      <button class="small" title="Write new story from the end of {{ r.title }} in the Narrative Lab">Branch from here</button>
+    </form>
+    <span class="note-slot"></span>
+  </div>
+</section>
+{% endmacro %}
+<div id="chapters" data-filter-scope="chapters-{{ name }}" hx-get="/story/{{ name|urlencode }}/chapters/list"
+     hx-trigger="story-progress[!document.querySelector('#chapters :focus')] from:body" hx-swap="morph:outerHTML">
+  <div class="row">
+    <h3 class="grow">Chapters
+      <button type="button" class="small" onclick="document.getElementById('chapters-help').showModal()" title="How chapters work">ⓘ</button></h3>
+    <form id="chapters-suggest" hx-post="/story/{{ name|urlencode }}/chapters" hx-target="#chapters" hx-swap="morph:outerHTML"
+          {% if has_chapters %}hx-confirm="Replace every chapter with ones found from break marks and headings? Titles and summaries are lost."{% endif %}>
+      <input type="hidden" name="action" value="suggest">
+      <button title="Finds break marks (***, ---) and heading lines (Chapter 3). No model.">Suggest from breaks and headings</button>
+    </form>
+    <button hx-post="/story/{{ name|urlencode }}/run/chapters" hx-target="next .note-slot" hx-swap="innerHTML"
+            title="llama reads the cleaned text and proposes where scenes change, with a title for each. Nothing changes until you accept them.">Find chapters with llama</button>
+    <button hx-post="/story/{{ name|urlencode }}/run/summarize" hx-target="next .note-slot" hx-swap="innerHTML"
+            title="Writes the story beats of every attributed chapter without a current summary, in order; llama has to be running">Summarize what's out of date</button>
+    <span class="note-slot"></span>
+  </div>
+  {% if note %}<p>{{ note_line(note) }}</p>{% endif %}
+  {% if suggestions %}{% set url = "/story/" ~ name|urlencode ~ "/chapters/suggested" %}
+  <details class="card" id="chapter-suggestions" open>
+    <summary class="reviewed">Suggested by llama <span class="muted">{{ suggestions|length }} chapters</span>
+      {% if suggestions_stale %}<span class="badge fallback" title="The cleaned text changed after llama read it">found before the text changed</span>{% endif %}</summary>
+    <div class="suggestions">
+      {% for item in suggestions %}{% set s = item.s %}
+      <div class="suggestion{{ ' muted' if item.taken }}" id="suggestion-{{ s.start }}">
+        <span class="muted">¶ {{ s.start }}</span>
+        <b>{{ s.title }}</b>
+        <span class="muted">{{ s.reason }}</span>
+        <span class="opening">{{ item.opening }}</span>
+        {% if item.taken %}<span class="badge ok">added</span>
+        {% else %}<button class="small" hx-post="{{ url }}" hx-vals='{"action": "add", "start": "{{ s.start }}"}' hx-target="#chapters"
+                hx-swap="morph:outerHTML" title="Start a chapter here with this title, keeping your other chapters">Add</button>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="row">
+      <button class="primary small" hx-post="{{ url }}" hx-vals='{"action": "use"}' hx-target="#chapters" hx-swap="morph:outerHTML"
+              {% if has_chapters %}hx-confirm="Replace every chapter with these {{ suggestions|length }}? Your titles and summaries are lost."{% endif %}>Use these as the chapters</button>
+      <button class="small" hx-post="{{ url }}" hx-vals='{"action": "dismiss"}' hx-target="#chapters" hx-swap="morph:outerHTML">Dismiss</button>
+    </div>
+  </details>
+  {% endif %}
+  <div class="chips-inline">Chapters with work in
+    {% for key, count in filter_chips %}
+    <button type="button" class="chip filter{{ ' empty' if not count }}" data-list-filter="{{ key }}"
+            title="{{ 'Chapters with nothing left to do' if key == 'clear' else 'Chapters with something left in ' ~ key }}: click to hide or show them, shift+click to show only them">{{ key }} <b>{{ count }}</b></button>
+    {% endfor %}
+  </div>
+  {% if whole_story %}
+  <p class="card">Whole story: <a href="/story/{{ name|urlencode }}/questions">{{ whole_story|length }} open question{{ "s" if whole_story|length != 1 }}</a>
+    about the cast, not any one chapter.</p>
+  {% endif %}
+  {% for row in chapter_rows %}{{ chapter_card(row) }}{% endfor %}
+</div>

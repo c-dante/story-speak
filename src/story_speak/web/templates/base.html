@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if name %}{{ name }} · {% endif %}Story pipeline</title>
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
+  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
+  <script src="https://unpkg.com/idiomorph@0.3.0/dist/idiomorph-ext.min.js"></script>
+  <script src="{{ static_url('app.js') }}" defer></script>
+</head>
+<body hx-ext="morph" data-story="{{ name or '' }}" data-tab="{{ tab or '' }}">
+  <header class="top">
+    <label class="picker">Story
+      <select onchange="location.href = '/story/' + encodeURIComponent(this.value) + '/{{ tab if tab in tabs else 'script' }}'">
+        {% if not name %}<option value="" selected disabled>pick a story</option>{% endif %}
+        {% for story, label in story_picker() %}<option value="{{ story }}" {{ 'selected' if story == name }}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    {% from "_icons.html" import icon %}
+    {% set for_story = "?story=" ~ name|urlencode if name else "" %}
+    <nav class="global">
+      {% for label, glyph, href, prefix in [
+        ("Pipeline", "pipeline", "/story/" ~ name|urlencode ~ "/" ~ (tab if tab in tabs else "script") if name else "/", "/story/"),
+        ("Stories", "stories", "/stories", "/stories"),
+        ("Voices", "voices", "/voices", "/voices"),
+        ("Effects", "effects", "/effects", "/effects"),
+        ("Services", "services", "/services" ~ for_story, "/services"),
+        ("Profiling", "profiling", "/profiling", "/profiling"),
+        ("Databases", "databases", "/debug/db", "/debug/db"),
+        ("Settings", "settings", "/settings" ~ for_story, "/settings"),
+      ] %}
+      {% set open = request.url.path.startswith(prefix) %}
+      <a href="{{ href }}" class="{{ 'active' if open }}" {{ 'aria-current="page"'|safe if open }}>{{ icon(glyph) }}{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </header>
+
+  <div id="banner" hx-get="/banner" hx-trigger="load, every 2s, state-changed from:body, job-started from:body" hx-swap="morph:innerHTML"></div>
+  <div id="modal"></div>
+
+  <div id="story-view">
+  {% if warnings %}
+  <div class="banner failed">Some of this story's files couldn't be read, so this page leaves those parts out:
+    {% for warning in warnings %}<div><code>{{ warning }}</code></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if name and tab %}
+  {% set branch = branch_header(name) %}
+  {% if branch %}<p class="branch-of">Branch <b>{{ branch.title }}</b> of <a href="/story/{{ branch.parent|urlencode }}/chapters">{{ branch.parent }}</a>,
+    after {{ branch.follows }}</p>{% endif %}
+  {% include "_status_chips.html" %}
+  <nav class="tabs">
+    {% if branch %}<a href="/story/{{ name|urlencode }}/lab" class="{{ 'active' if tab == 'lab' }}">Lab</a>{% endif %}
+    {% for t in tabs %}
+    <a href="/story/{{ name|urlencode }}/{{ t }}" data-tab="{{ t }}" class="{{ 'active' if t == tab }}">{{ t|capitalize }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  <main>{% block content %}{% endblock %}</main>
+  </div>
+  <footer class="tip-jar"><span title="A Coinbase Wallet address: send on Ethereum, Base, Polygon, Arbitrum, Optimism or another EVM network">Tip jar (Coinbase Wallet, any EVM network)</span>: <code>0x6632e4f98b5f9acecfd264ab21479c5e2d32e431</code>
+    <button type="button" class="small" onclick="copyText(this.previousElementSibling.textContent).then(() => flashLabel(this, 'Copied'))">Copy</button></footer>
+</body>
+</html>

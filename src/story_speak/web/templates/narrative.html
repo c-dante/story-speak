@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<dialog id="narrative-help">
+  <h3>Narrative Lab</h3>
+  <p>A branch is new story that follows one chapter instead of the chapter that comes next. Its folder is a story of
+    its own, so once its text is written every tab works on it as on any story.</p>
+  <ul>
+    <li>Set up names the chapter it follows, what the branch is about (the premise) and who is in it, from the story's cast.</li>
+    <li>The story grows a scene at a time. You say loosely where it heads next; llama plans the scene as turns, each one
+      paragraph with who has it, narration or dialogue, how it sounds and what happens. The scene needn't get all the way
+      there: the next direction carries on from wherever it stops.</li>
+    <li>The writer writes each turn as one paragraph, carrying on from the text before it, seeing only that turn and the
+      next. Edit any turn, add your own, move or delete them, or use ↺ from here to keep the turns before one and plan the
+      rest again, with a changed direction to steer it. Problems are flagged on the turn, never fixed silently.</li>
+    <li>Use as the branch's script makes its text and its script together, each line's speaker and delivery taken from
+      its turn, so the pipeline carries on from chunk.</li>
+    <li>When the parent breaks the branch (the chapter it follows, the cast), the branch says so and why.</li>
+  </ul>
+  <form method="dialog" id="narrative-help-close"><button>Close</button></form>
+</dialog>
+{% include "_narrative.html" %}
+{% endblock %}

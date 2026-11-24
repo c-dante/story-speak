@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Profiling</h2>
+<section class="card">
+  <div class="row">
+    <span class="badge {{ 'rendering' if enabled else '' }}">{{ 'on' if enabled else 'off' }}</span>
+    <form method="post" action="/profiling/toggle">
+      <button class="{{ 'danger' if enabled else 'primary' }}">{{ 'Turn off' if enabled else 'Turn on' }}</button>
+    </form>
+  </div>
+  <p class="muted">While on, each request that takes {{ slow_ms }} ms or more saves a report, and so does every job step
+    that starts, when it ends or is stopped. Sampling slows things a little. A report opens pyinstrument's view: the call
+    tree, and a timeline that reads as a flame graph. Reports are kept in <code>{{ directory }}</code>.</p>
+</section>
+<section class="card">
+  <div class="row">
+    <h3 class="grow">Reports</h3>
+    <a class="chip{{ ' active' if order == 'newest' }}" href="/profiling">newest first</a>
+    <a class="chip{{ ' active' if order == 'slowest' }}" href="/profiling?order=slowest">slowest first</a>
+  </div>
+  {% if reports %}
+  <table class="data">
+    <tr><th>When</th><th>What</th><th>Time (ms)</th></tr>
+    {% for report in reports %}
+    <tr>
+      <td>{{ report.at.strftime("%b %d %H:%M:%S") }}</td>
+      <td><a href="/profiling/{{ report.path.name|urlencode }}" target="_blank">{{ report.label }}</a></td>
+      <td class="number">{{ report.ms }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">None yet.</p>{% endif %}
+</section>
+{% endblock %}

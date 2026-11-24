@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolbar %}
+{% block content %}
+{{ toolbar(name, "render") }}
+{% if mp3.exists() %}
+<section class="card"><div class="head">story.mp3</div><audio controls src="{{ media_url(mp3) }}" class="wide"></audio></section>
+{% else %}<p class="empty">No story.mp3 yet. Render the story to make it.</p>{% endif %}
+<form id="output-options" hx-post="/story/{{ name|urlencode }}/output-options" hx-trigger="change" hx-target="#output-note" hx-swap="innerHTML">
+  <label class="inline"><input type="checkbox" name="denoise" value="1" {{ 'checked' if denoise }}> Denoise this story's
+    audio: chunk players, cast previews, story.mp3 and stitched parts (takes the vocoder's static off; rendered chunks
+    stay as they are)</label>
+</form>
+<div id="output-note" class="toast" aria-live="polite"></div>
+<section class="card">
+  <h3>Parts</h3>
+  <p class="muted">Stitches ranges of rendered chunks into their own files in parts/, with the same pauses as story.mp3.
+    Separate files with ";". Chunk numbers shift when the script changes, so stitch after the last chunk run.</p>
+  <form id="stitch" hx-post="/story/{{ name|urlencode }}/output/parts" hx-target="#parts" hx-swap="outerHTML">
+    <label class="grow">Chunks (1-{{ chunk_count }}) <input name="ranges" placeholder="e.g. 1-120; 121-240"></label>
+    <button class="primary">Stitch</button>
+  </form>
+  {% include "_parts.html" %}
+</section>
+{% endblock %}

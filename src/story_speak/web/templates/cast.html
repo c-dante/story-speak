@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolbar %}
+{% block content %}
+{% if story_name %}
+<section class="card">
+  <h3>Cast</h3>
+  <p>This branch uses the cast of <a href="/story/{{ story_name|urlencode }}/cast">{{ story_name }}</a>, so voices,
+    descriptions and sampling are the same everywhere. Every cast edit happens there; a character only this branch needs
+    is added there too.</p>
+  {% if shared_cast %}
+  <table class="shared-cast">
+    <tr><th>Name</th><th>Also called</th><th>Description</th><th>Voice</th></tr>
+    <tr><td>{{ narrator }}</td><td>{{ shared_cast.narrator.names|join(", ") }}</td><td>narration</td><td>{{ shared_cast.narrator.voice or built_in }}</td></tr>
+    {% for c in shared_cast.characters %}
+    <tr><td>{{ c.name }}</td><td>{{ c.aliases|join(", ") }}</td><td>{{ c.description }}</td><td>{{ c.voice or built_in }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="empty">{{ story_name }} has no cast yet. Run its cast pass.</p>{% endif %}
+</section>
+{% else %}
+{{ toolbar(name, "cast", "" if not cards else "The cast is yours to edit below; Start cast over rebuilds it from the story.", can_run=not cards) }}
+<p class="muted">A speaker's base effect, and the ♪ changes on the Script tab, use the voice effects on the
+  <a href="/effects">Effects page</a>; editing one there changes how it sounds in every story, with nothing to render again.</p>
+<div id="cast-list">{% include "_cast_list.html" %}</div>
+{% endif %}
+{% endblock %}

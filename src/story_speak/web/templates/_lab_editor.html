@@ -1,0 +1,26 @@
+{% set state = (sources|selectattr("source.id", "equalto", source.id)|first).state if source else None %}
+<div id="lab-editor"
+     {% if source and not editor %}hx-get="/voices/{{ voice|urlencode }}/editor?source={{ source.id }}" hx-swap="outerHTML"
+     hx-trigger="voice-jobs-changed from:body"{% endif %}>
+  <div class="row">
+    <h3 class="grow">Waveform {% if source %}<span class="muted">{{ source.name }}</span>{% endif %}</h3>
+    {% if editor %}
+    <button type="button" data-lab="play" title="Space">Play / pause</button>
+    <button type="button" data-lab="play-selected" title="Play the selected segment">Play segment</button>
+    <button type="button" class="danger" data-lab="delete-selected" title="Delete or Backspace">Delete segment</button>
+    <label title="Or Ctrl+scroll over the waveform">Zoom <input type="range" data-lab="zoom" min="0" max="100" step="0.5" value="0"></label>
+    <button type="button" data-lab="target" title="Zoom so the selected segment fills half the width">⌖ Target</button>
+    {% endif %}
+  </div>
+  {% if not source %}<p class="empty">This voice has no recording in the lab. Start one from a recording on the
+    <a href="/voices">Voices</a> page, under this voice's name.</p>
+  {% elif state == "stopped" %}<p class="empty"><span class="badge warn" title="The job stopped or failed; its log is in this voice's lab/logs folder">not {{ "analysed" if lab.audio(source.id).exists() else "decoded" }}</span>
+    {{ source.name }} wasn't finished.
+    <button hx-post="/voices/{{ voice|urlencode }}/sources/{{ source.id }}/prepare" hx-target="#lab-editor" hx-swap="outerHTML">Retry</button></p>
+  {% elif not editor %}<p class="empty"><span class="badge rendering">{{ state }}…</span> {{ source.name }}'s waveform shows here when that's done.</p>
+  {% else %}
+  <div id="waveform" class="waveform" data-config='{{ editor|tojson }}'></div>
+  <span class="note" data-lab="note"></span>
+  {% include "_lab_chips.html" %}
+  {% endif %}
+</div>

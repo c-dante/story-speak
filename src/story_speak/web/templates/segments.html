@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import toolbar, pager, empty, search_box, chapter_divider, show_chip, carry_button %}
+{% block content %}
+{{ toolbar(name, "segment") }}
+{% if stale_segments %}
+<p class="offer"><span class="badge fallback">segment out of date</span> The cleaned text changed since segment ran;
+  {{ stale_segments|length }} paragraph{{ "s" if stale_segments|length != 1 }} below will change when it runs again
+  (a clean split also shifts the numbers of every paragraph after it). Run segment above; it needs no model.</p>
+{% elif again %}
+<p class="offer"><span class="badge fallback">script out of date</span> {{ again|length }} paragraph{{ "s" if again|length != 1 }}
+  changed since the script was made. {{ carry_button(name) }} <span class="note-slot"></span></p>
+{% endif %}
+<div class="head chips-inline"><span class="span">narration</span> <span class="span dialogue">dialogue</span> · ✎ after a span edits it
+  {% if stale_segments %}{{ show_chip("stale", "out of date", stale_segments|length, show, q, chapter, "Paragraphs whose cleaned text changed since segment ran") }}{% endif %}
+  {% if changed_at %}{{ show_chip("effects", "voice changes", changed_at|length, show, q, chapter, "Paragraphs with a line where a cast member's voice effect changes (set on the Script tab)", false) }}{% endif %}
+</div>
+{{ search_box(name, "segments", q, "Search the segmented text", {'show': show, 'chapter': chapter}, chapters) }}
+<div id="page-list" data-page="{{ page.number }}">
+{{ pager(page, q, {'show': show, 'chapter': chapter}) }}
+{% for row in page.items %}
+{% if row.paragraph in chapter_at and chapters|length > 1 %}{{ chapter_divider(name, chapter_at[row.paragraph]) }}{% endif %}
+{% with note = none, editing = "" %}{% include "_paragraph.html" %}{% endwith %}
+{% else %}{{ empty(q, {"stale": "No paragraphs are out of date.",
+                      "effects": "No paragraphs have a voice change."}.get(show, "No segments yet. Run the segment pass.")) }}{% endfor %}
+{{ pager(page, q, {'show': show, 'chapter': chapter}, "bottom") }}
+</div>
+{% endblock %}

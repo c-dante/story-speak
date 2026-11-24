@@ -1,0 +1,19 @@
+{% from "_macros.html" import line, jump_links, result_link %}
+<section class="card{{ ' target' if at == row.paragraph }}" id="script-{{ row.paragraph }}">
+  <div class="row">
+    <div class="head">{{ result_link(name, "script", row.paragraph, "Paragraph " ~ row.paragraph) }} {{ jump_links(name, "script", row.paragraph, clean_of.get(row.paragraph)) }}
+      {% if row.reattribute %}<span class="badge warn" title="a speaker it named was deleted; the next attribute run redoes it">to attribute again</span>{% endif %}
+      {% if row.paragraph in next_review|default({}) %}<a href="?{{ {'at': next_review[row.paragraph], 'chapter': chapter, 'show': show}|qs }}" title="The next paragraph with something to review">next to review ▶</a>{% endif %}
+    </div>
+    <button class="icon" title="Attribute this paragraph" hx-post="/story/{{ name|urlencode }}/reattribute"
+            hx-vals='{"paragraphs": "{{ row.paragraph }}"}' hx-target="#script-note-{{ row.paragraph }}" hx-swap="innerHTML">↻</button>
+    <button class="small" hx-post="/story/{{ name|urlencode }}/chunks/rechunk" hx-vals='{"paragraph": "{{ row.paragraph }}"}'
+            hx-target="#script-note-{{ row.paragraph }}" hx-swap="innerHTML"
+            title="Splits and normalizes this paragraph's script into chunks again, even if it hasn't changed. No model; its audio shows as outdated if the text changed.">Re-chunk</button>
+    <span id="script-note-{{ row.paragraph }}"></span>
+  </div>
+  {% if row.paragraph in originals %}<details class="was" id="original-{{ row.paragraph }}"><summary>original</summary>{{ originals[row.paragraph] }}</details>{% endif %}
+  {% for span in row.spans %}{{ line(name, span, speakers, effect=(line_effect|default({})).get(span.id), effects=effects|default([]),
+                                     changes=(changes_at|default({})).get(span.id, []),
+                                     choices=(line_choices|default({})).get(span.id, []), narrator_name=narrator_name|default(none)) }}{% endfor %}
+</section>

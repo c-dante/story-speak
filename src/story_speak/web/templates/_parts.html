@@ -1,0 +1,7 @@
+{% from "_macros.html" import note_line %}
+<div id="parts">
+  {% if note is defined %}<p>{{ note_line(note) }}</p>{% endif %}
+  {% for part in parts %}
+  <div class="clip"><span class="badge">{{ part.name }}</span><audio controls preload="none" src="{{ media_url(part) }}" class="wide"></audio></div>
+  {% else %}<p class="empty">No parts yet.</p>{% endfor %}
+</div>

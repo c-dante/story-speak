@@ -1,0 +1,34 @@
+{% from "_macros.html" import segment_range %}
+{% set s = row.s %}{% set others = s.deliveries|map(attribute="delivery")|reject("equalto", d)|list %}
+<form class="delivery-row {{ 'muted' if not row.m.enabled }}" id="delivery-segment-form-{{ d }}-{{ s.id }}" data-segment="{{ s.id }}"
+      hx-post="/voices/{{ voice|urlencode }}/segments/{{ s.id }}" hx-target="#lab-deliveries" hx-swap="outerHTML" hx-trigger="change, submit">
+  <input type="hidden" name="card" value="{{ d }}">
+  <span><input type="checkbox" name="enabled" value="true" {{ 'checked' if row.m.enabled }} title="Join into {{ d }}'s clip"></span>
+  <span><button class="small" name="action" value="up" title="Earlier">↑</button><button class="small" name="action" value="down" title="Later">↓</button></span>
+  <span>{{ segment_range(voice, s) }}</span>
+  <span class="muted">{{ s.seconds }} s</span>
+  <input name="name" value="{{ s.name }}" placeholder="{{ s.id }}" aria-label="Name" title="Its name in every delivery it's in">
+  <span class="transcript-cell">
+    {% if s.stale %}<span class="badge warn" title="Its range changed since it was measured; Refresh it in the segment list">stale</span>{% endif %}
+    {% if row.overlaps %}<span class="badge" title="Its range crosses {{ row.overlaps|join(', ') }}">overlaps {{ row.overlaps|join(', ') }}</span>{% endif %}
+    {% if s.transcript_stale %}<span class="badge warn" title="Transcribed before its range changed">stale</span>{% endif %}
+    {% if s.transcript %}<details class="menu transcript" id="transcript-{{ d }}-{{ s.id }}">
+      <summary title="Show the whole transcript">“{{ s.transcript }}”</summary>
+      <div class="menu-panel">“{{ s.transcript }}”</div></details>{% endif %}
+    {% if ("transcribe", s.id) in busy %}<span class="badge rendering">transcribing…</span>
+    {% elif not s.transcript or s.transcript_stale %}<button type="button" class="small" hx-post="/voices/{{ voice|urlencode }}/segments/{{ s.id }}/transcribe"
+      hx-target="next .note-slot" hx-swap="innerHTML">Transcribe</button><span class="note-slot"></span>{% endif %}
+  </span>
+  <span class="row-controls">
+    <select name="delivery" aria-label="Move to delivery" title="Move it out of {{ d }} into another delivery">
+      {% for option in deliveries %}<option {{ 'selected' if option == d }}>{{ option }}</option>{% endfor %}</select>
+    <details class="menu" id="also-in-{{ d }}-{{ s.id }}">
+      <summary class="small" title="Add it to other deliveries too, keeping it in {{ d }}">{{ "also in " ~ others|length if others else "+ also in" }} ▾</summary>
+      <div class="menu-panel">
+        <input type="hidden" name="others" value="">
+        {% for option in deliveries if option != d %}<label class="inline tone" style="--tone: {{ delivery_colors[option] }}">
+          <input type="checkbox" name="others" value="{{ option }}" {{ 'checked' if option in others }}> {{ option }}</label>{% endfor %}
+      </div></details>
+  </span>
+  <button class="small" name="action" value="remove" title="Take it out of {{ d }}; out of every delivery, it's back in the segment list">✕</button>
+</form>

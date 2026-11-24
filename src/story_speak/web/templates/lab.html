@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<script type="module" src="{{ static_url('lab.js') }}"></script>
+<div class="row">
+  <h2 class="grow"><a href="/voices">Voices</a> / {{ voice }}</h2>
+  {% if has_default %}<audio controls preload="none" src="{{ media_url(lab.path('default.wav')) }}"></audio><span class="muted">default.wav</span>
+  {% else %}<span class="badge fallback" title="Turbo needs one to use this voice at all">no default.wav yet</span>{% endif %}
+</div>
+{% set profile = lab.profile() %}
+<form class="row voice-profile" id="voice-profile" hx-post="/voices/{{ voice|urlencode }}/profile" hx-target="#voice-profile-note"
+      hx-swap="innerHTML" hx-trigger="input changed delay:800ms, change, submit">
+  <label title="How well this voice holds up in Turbo; shown when picking voices for a cast">Rating
+    <select name="rating"><option value="">—</option>
+      {% for n in range(1, 11) %}<option value="{{ n }}" {{ 'selected' if profile.rating == n }}>{{ n }}</option>{% endfor %}</select></label>
+  <label class="grow" title="Shown beside the voice when picking voices for a cast">Description
+    <input name="description" value="{{ profile.description }}" placeholder="What it sounds like, what it's good for; saves as you type"></label>
+  <span id="voice-profile-note"></span>
+</form>
+{% if not has_default %}
+<p class="note">A new voice starts with no clips. Find a calm, clear segment, add it to <b>neutral</b> and save that:
+  it becomes default.wav, the clip every other delivery falls back to.</p>
+{% endif %}
+
+<section class="card pinned" id="editor">
+  {% include "_lab_editor.html" %}
+</section>
+
+<section class="card">
+  <div class="row"><h3 class="grow">Segments
+    <button type="button" class="small" onclick="document.getElementById('segments-help').showModal()" title="How the waveform and segments work">ⓘ</button></h3></div>
+  <dialog id="segments-help">
+    <h3>Segments</h3>
+    <p>Review what the analysis suggested: listen, adjust, delete the clutter, create what it missed, then add the
+      segments worth keeping to a delivery or reject the rest.</p>
+    <p><span class="swatch unreviewed"></span>unplayed · <span class="swatch listened"></span>played (darker stands
+      out more) · <span class="swatch selected"></span>selected · <span class="swatch delivery"></span>in a delivery ·
+      <span class="swatch kept"></span>in a saved clip · <span class="swatch rejected"></span>rejected.</p>
+    <ul>
+      <li>Ctrl+scroll zooms, Shift+scroll pans. Space plays or pauses; past the selected segment's end it replays the
+        segment. Ctrl+Space replays the selected segment from its start. Delete removes it; Esc deselects it.</li>
+      <li>Click a segment to select it and move the playhead to its start; click the selected one to move the playhead
+        there; click where there's no segment to deselect; double-click to play or pause it. Playing a segment marks it
+        played.</li>
+      <li>Clicking a segment's times in a list selects it and scrolls it into view; Target zooms to it.</li>
+      <li>Drag a segment or its edges to change it (it goes stale until you Refresh it), or drag across empty waveform
+        to create one. Changes save as you make them.</li>
+      <li>The chips under the waveform count each state and delivery. Click one to show or hide its rows; shift+click
+        to show only its rows.</li>
+    </ul>
+    <form method="dialog" id="segments-help-close"><button>Close</button></form>
+  </dialog>
+  {% include "_lab_segments.html" %}
+</section>
+
+<section class="card">
+  <h3>Deliveries</h3>
+  <p class="muted">Each delivery's clip is its enabled segments, joined in order with a short pause. Enable and order
+    them to find the composition that works (drag a segment's edges on the waveform to trim it), preview it in Turbo,
+    then save it as the clip. A reference needs at least 6 s.</p>
+  {% include "_lab_deliveries.html" %}
+</section>
+{% endblock %}

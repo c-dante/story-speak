@@ -1,0 +1,22 @@
+{% from "_macros.html" import note_line %}
+<section class="card" id="storage">
+  <div class="row">
+    <h3 class="grow">Storage</h3>
+    <span class="muted">{{ usage|sum(attribute="count") }} files · {{ usage|sum(attribute="bytes")|filesize }}</span>
+  </div>
+  {{ note_line(note) }}
+  <table class="data storage">
+    <tr><th>What</th><th class="number">Files</th><th class="number">Size</th><th></th></tr>
+    {% for u in usage %}
+    <tr>
+      <td><b>{{ u.label }}</b><div class="muted">{{ u.about }}</div></td>
+      <td class="number">{{ u.count }}</td>
+      <td class="number">{{ u.bytes|filesize }}</td>
+      <td>{% if u.clearable and u.count %}
+        <button class="danger small" hx-post="/story/{{ name|urlencode }}/storage/{{ u.key }}/clear" hx-target="#storage"
+                hx-swap="outerHTML" hx-confirm="Delete {{ u.count }} files ({{ u.bytes|filesize }}) of {{ u.label|lower }} from {{ name }}?">Clear</button>
+      {% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>

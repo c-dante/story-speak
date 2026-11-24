@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Settings</h2>
+{% if saved %}<p class="note ok">Saved to {{ settings_path }}. Restart the app if you changed the work or voice folder.</p>{% endif %}
+{% if problems %}<div class="note error">Not saved:<ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+<form id="settings" method="post" action="/settings" class="card settings">
+  {% for field, label in labels.items() %}
+  <label>{{ label }} <input name="{{ field }}" value="{{ settings[field] }}"></label>
+  {% endfor %}
+  <button class="primary">Save settings</button>
+</form>
+{% endblock %}

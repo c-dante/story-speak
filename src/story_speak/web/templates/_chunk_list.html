@@ -1,0 +1,75 @@
+{% from "_macros.html" import pager, state_badge, render_details, jump_links, result_link, chapter_divider, speaker_label, effect_text %}
+<div id="chunk-list"
+     hx-get="/story/{{ name|urlencode }}/chunks/list?{{ {'q': q, 'page': page.number, 'state': state, 'chapter': chapter}|qs }}"
+     hx-trigger="{{ 'state-changed from:body, ' if live }}refresh-chunks from:body, job-started from:body"
+     hx-swap="morph:outerHTML">
+  <div class="head chips-inline">Audio:
+    {% for shown, count in counts %}{% set href = "?" ~ {'q': q, 'state': '' if shown == state else shown, 'chapter': chapter}|qs %}
+    <a class="chip{{ ' active' if shown == state }}" href="{{ href }}" hx-get="{{ href }}" hx-target="#page-list" hx-select="#page-list"
+       hx-swap="outerHTML" hx-push-url="true" title="{{ 'Show every chunk' if shown == state else 'Show only ' ~ shown ~ ' chunks' }}"><b>{{ shown }}</b> {{ count }}</a>
+    {% else %}nothing rendered yet{% endfor %}{% if live %} · updating while rendering{% endif %}
+    {% if broken %}<button class="small" hx-post="/story/{{ name|urlencode }}/chunks/recheck" hx-target="#chunk-note" hx-swap="innerHTML"
+      title="Checks broken chunks' takes again with today's word check, respellings and sound-alikes, from what Whisper heard when they were made. Nothing is generated.">Re-check broken chunks</button>
+    <button class="small" hx-post="/story/{{ name|urlencode }}/chunks/rerender-broken" hx-target="#chunk-note" hx-swap="innerHTML"
+      title="Renders chunks {{ broken }} again, with up to three takes each, even when retries are off">Render broken chunks again (with retries)</button>{% endif %}
+  </div>
+  {% if paused %}
+  <p class="offer">Chunks {{ paused }} have a pause longer than {{ max_pause }}s inside them. Trimming cuts each one down
+    in the audio you have, without rendering again.
+    <button class="small" hx-post="/story/{{ name|urlencode }}/chunks/trim-pauses" hx-vals='{"numbers": "{{ paused }}"}'
+            hx-target="#chunk-note" hx-swap="innerHTML">Trim those pauses</button></p>
+  {% endif %}
+  {{ pager(page, q, {'state': state, 'chapter': chapter}) }}
+  {% for row in rows %}
+  {% if row.chunk.paragraph in chapter_at and chapters|length > 1 and (loop.first or loop.previtem.chunk.paragraph != row.chunk.paragraph) %}{{ chapter_divider(name, chapter_at[row.chunk.paragraph]) }}{% endif %}
+  <div class="chunk{{ ' target' if at == row.chunk.paragraph }}" id="chunk-{{ row.number }}">
+    <div class="number">
+      <span class="badge">{{ result_link(name, "chunks", row.chunk.paragraph, row.number, "chunk-" ~ row.number) }}</span>
+      <button class="icon" hx-post="/story/{{ name|urlencode }}/chunks/rechunk" hx-vals='{"paragraph": "{{ row.chunk.paragraph }}"}' hx-target="#chunk-note"
+              title="Re-chunk paragraph {{ row.chunk.paragraph }}: split and normalize its script into chunks again, even if it hasn't changed. No model; its audio shows as outdated if the text changed.">↻</button>
+    </div>
+    <div class="who"><b style="color: {{ speaker_color(row.chunk.speaker, speakers, row.chunk.kind) }}">{{ speaker_label(row.chunk.speaker, narrator_name) if row.chunk.kind == "dialogue" else row.chunk.speaker }}</b>
+      <span class="delivery" title="delivery">{{ row.chunk.delivery }}{{ " · narrating" if row.chunk.kind == "narration" and row.chunk.speaker == narrator }}{{ " · speaking" if row.chunk.kind == "dialogue" and row.chunk.speaker == narrator and narrator_name == narrator }}</span>
+      {% if row.effect %}<span class="delivery" title="the voice effect from the script's voice changes, applied after rendering; the player plays it with the effect">♪ {{ effect_text(row.effect.effect.name, row.effect.strength, row.effect.strength_end) }}</span>{% endif %}
+      <a class="paragraph-link" href="/story/{{ name|urlencode }}/script?at={{ row.chunk.paragraph }}" title="Open paragraph {{ row.chunk.paragraph }} on the Script tab">¶ {{ row.chunk.paragraph }}</a>{{ jump_links(name, "chunks", row.chunk.paragraph, clean_of.get(row.chunk.paragraph), ["script"]) }}</div>
+    <div class="text">
+      {% if row.chunk.paragraph in chunking %}<span class="badge rendering" title="a chunk job will split this paragraph's script again">re-chunking…</span>{% endif %}
+      {{ row.chunk.text }} <span class="badge">pause {{ row.chunk.pause_after }}s</span>
+      {{ render_details(row) }}
+    </div>
+    <div class="take">
+      <div class="audio-badges">
+        {{ state_badge(row.state) }}
+        {% if row.state == "broken" and row.details and row.details.attempts %}{% set take = row.details.attempts[row.details.kept] %}
+        {% for mismatch in take.mismatches %}{% set word, heard = mismatch.split(" → ", 1) if " → " in mismatch else ["", ""] %}<span class="badge warn" title="heard: {{ take.heard }}">{{ mismatch }}
+          {% if word and heard and "(" not in word ~ heard %}<button class="badge-x" title="“{{ word }}” and “{{ heard }}” sound the same: add them to sounds like, for every chunk"
+                  hx-post="/story/{{ name|urlencode }}/chunks/sounds-like" hx-vals='{{ {"mismatch": mismatch}|tojson }}'
+                  hx-target="#chunk-note" hx-swap="innerHTML">≈</button>{% endif %}
+          <button class="badge-x" title="The take says it right and Whisper misheard: dismiss this"
+                  hx-post="/story/{{ name|urlencode }}/chunks/dismiss" hx-vals='{{ {"number": row.number, "index": loop.index0, "mismatch": mismatch}|tojson }}'
+                  hx-target="#chunk-note" hx-swap="innerHTML">×</button></span>{% endfor %}
+        {% if row.length %}<span class="badge warn" title="{{ take.seconds }}s of speech for {{ row.chunk.text|length }} characters">{{ row.length }}</span>{% endif %}
+        <button class="small" title="This take is fine as it is: dismiss its flags and stop calling it broken, until it's rendered again"
+                hx-post="/story/{{ name|urlencode }}/chunks/accept" hx-vals='{"number": {{ row.number }}}'
+                hx-target="#chunk-note" hx-swap="innerHTML">accept as is</button>
+        {% if take.longest_pause > max_pause %}<span class="badge warn">paused {{ take.longest_pause }}s</span>
+        <button class="small" title="Cut this pause down in the audio, without rendering again" hx-post="/story/{{ name|urlencode }}/chunks/trim-pauses"
+                hx-vals='{"numbers": "{{ row.number }}"}' hx-target="#chunk-note" hx-swap="innerHTML">trim</button>{% endif %}{% endif %}
+        {% if row.details and row.details.pauses_trimmed %}<span class="badge" title="seconds of silence cut from its long pauses">trimmed {{ row.details.pauses_trimmed }}s</span>{% endif %}      </div>
+      <div class="player">
+        {% if row.heard %}<audio controls preload="none" src="{{ media_url(row.heard) }}"></audio>{% endif %}
+        {% if row.job %}
+        <button class="icon" hx-post="/jobs/{{ row.job.id }}/stop" hx-swap="none"
+                title="{{ 'Stop' if row.state == 'rendering' else 'Cancel' }} {{ row.job.label }}: {{ 'stops' if row.state == 'rendering' else 'cancels' }} the whole job, with any other chunks it was rendering">{{ "■" if row.state == "rendering" else "✕" }}</button>
+        {% else %}
+        <button class="icon" hx-post="/story/{{ name|urlencode }}/chunks/rerender" hx-target="#chunk-note"
+                hx-vals='{{ ({"numbers": row.number|string, "retry": "1"} if row.state == "broken" else {"numbers": row.number|string})|tojson }}'
+                title="{{ 'Render audio' if row.state == 'missing' else 'New audio take' }}: generates audio for this chunk's text as it is now, with a new seed. It doesn't re-chunk; the ↻ by the chunk number does.">↻</button>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% else %}<p class="empty">{% if state %}No {{ state }} chunks{{ " match “" ~ q ~ "”" if q }}.
+    {% set href = "?" ~ {'q': q, 'chapter': chapter}|qs %}<a href="{{ href }}" hx-get="{{ href }}" hx-target="#page-list" hx-select="#page-list" hx-swap="outerHTML" hx-push-url="true">Show every chunk</a>
+    {% elif q %}Nothing matches “{{ q }}”.{% else %}No chunks yet. Run the chunk pass.{% endif %}</p>{% endfor %}
+  {{ pager(page, q, {'state': state, 'chapter': chapter}, "bottom") }}
+</div>

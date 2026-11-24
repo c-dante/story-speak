@@ -1,0 +1,64 @@
+{% from "_macros.html" import note_line, strength_slider %}
+{% set redraw = 'hx-post="/effects/editor" hx-target="#effect-editor" hx-swap="outerHTML"' %}
+{% set live = 'hx-post="/effects/preview" hx-target="#effect-preview" hx-swap="innerHTML" hx-sync="#effect-preview:replace" hx-trigger="input changed delay:200ms[document.querySelector(\'#effect-preview audio\')]"' %}
+<div id="effect-editor">
+<form id="effect-form" hx-post="/effects/save" hx-target="#effect-editor" hx-swap="outerHTML">
+  <input type="hidden" name="original" value="{{ original }}">
+  <div class="row">
+    <h3>{{ "Editing " ~ original if original else "New effect" }}</h3>
+    <label>Name <input name="name" value="{{ draft.name }}" required></label>
+    <label class="grow">Description <input name="description" value="{{ draft.description }}" placeholder="When a story would use it"></label>
+    <label title="A ± effect also runs below 0, every scaled setting moved the other way (bigger one way, smaller the other)">
+      <input type="checkbox" name="signed" value="1" {{ 'checked' if draft.signed }} {{ redraw|safe }} hx-vals='{"action": "refresh"}'> runs both ways (±)</label>
+    <label title="How far past the chain as built (1) a story's strength may go, up to {{ max_strength }}; every scaled setting carries on past its value, within its range">
+      Max strength <input type="number" class="narrow" name="max_strength" step="0.25" min="1" max="{{ max_strength }}"
+                          value="{{ '%g'|format(draft.max_strength) }}" {{ redraw|safe }} hx-trigger="change" hx-vals='{"action": "refresh"}'></label>
+  </div>
+  {% if users %}<p class="muted">Used in {{ users|join("; ") }}. Saving changes how it sounds there; nothing renders again.</p>{% endif %}
+  <ol class="effect-steps">
+    {% for step in draft.steps %}{% set n = loop.index0 %}{% set spec = transforms[step.transform] %}
+    <li class="row">
+      <select name="step_transform" aria-label="Step {{ n + 1 }}" title="{{ spec.about }}" {{ redraw|safe }} hx-vals='{"action": "retype:{{ n }}"}'>
+        {% for key, t in transforms.items() %}<option value="{{ key }}" title="{{ t.about }}" {{ 'selected' if key == step.transform }}>{{ t.label }}</option>{% endfor %}
+      </select>
+      {% for key, p in spec.params.items() %}
+      <label title="{{ ('Strength scales it from %g at 0 to this at 1' % p.neutral) if p.neutral is not none else 'A setting strength leaves alone' }}; {{ '%g'|format(p.low) }} to {{ '%g'|format(p.high) }}">
+        {{ p.label }}{{ " (" ~ p.unit ~ ")" if p.unit }}
+        <input type="number" class="narrow" name="step{{ n }}_{{ key }}" step="any" min="{{ p.low }}" max="{{ p.high }}"
+               value="{{ '%g'|format(step.params.get(key, p.default)) }}" {{ live|safe }}></label>
+      {% endfor %}
+      <span class="grow"></span>
+      <button type="button" class="small" title="Earlier in the chain" {{ redraw|safe }} hx-vals='{"action": "up:{{ n }}"}' {{ 'disabled' if loop.first }}>↑</button>
+      <button type="button" class="small" title="Later in the chain" {{ redraw|safe }} hx-vals='{"action": "down:{{ n }}"}' {{ 'disabled' if loop.last }}>↓</button>
+      <button type="button" class="small danger" title="Remove this step" {{ redraw|safe }} hx-vals='{"action": "remove:{{ n }}"}'>✕</button>
+    </li>
+    {% else %}<li class="empty">No steps yet. Add a transform below.</li>{% endfor %}
+  </ol>
+  <div class="row">
+    <select name="add_transform" aria-label="Transform to add">
+      {% for key, t in transforms.items() %}<option value="{{ key }}" title="{{ t.about }}">{{ t.label }}</option>{% endfor %}</select>
+    <button type="button" class="small" {{ redraw|safe }} hx-vals='{"action": "add"}'>Add step</button>
+  </div>
+  <div class="row">
+    <label>Try on <select name="sample">
+      {% for clip, label in samples %}<option value="{{ clip }}" {{ 'selected' if clip|string == sample }}>{{ label }}</option>{% endfor %}</select></label>
+    {% set low = -draft.max_strength if draft.signed else 0 %}
+    {{ strength_slider("strength", [low, [strength, draft.max_strength]|min]|max, low, draft.max_strength, live|safe) }}
+    <label class="inline" title="Ramp across the clip from the strength to this one, as a voice change's glide does over a line">
+      <input type="checkbox" name="glide" value="1" {{ 'checked' if glide }} {{ live|replace('input changed', 'change')|safe }}> glide to</label>
+    {{ strength_slider("strength_end", [low, [strength_end, draft.max_strength]|min]|max, low, draft.max_strength, live|safe, label="") }}
+    <button type="button" hx-post="/effects/preview" hx-target="#effect-preview" hx-swap="innerHTML" hx-sync="#effect-preview:replace"
+            title="Plays the clip through the chain as it stands, saved or not; while it plays, the strength and settings change what you hear">Preview</button>
+    <span id="effect-preview"></span>
+  </div>
+  <div class="row">
+    <button class="primary">Save</button>
+    <button type="button" class="revert" {{ 'hidden' if not dirty }} onclick="location.reload()"
+            title="Drop the changes since it was last saved">Revert</button>
+    {% if original %}<a class="button" href="/effects?copy={{ original|urlencode }}">Duplicate</a>
+    <button type="button" class="danger" hx-post="/effects/delete" hx-vals='{{ {"effect": original}|tojson }}' hx-target="#effect-note"
+            hx-confirm="Delete the effect {{ original }} from the library? This can't be undone.">Delete</button>{% endif %}
+    <span id="effect-note">{{ note_line(note) }}</span>
+  </div>
+</form>
+</div>

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Voices</h2>
+<section class="card">
+  <h3>New voice</h3>
+  <p class="muted">Start a voice from a long recording of the speaker (10 minutes or more gives more deliveries to find).
+    Each voice has one recording; to give a library voice that has none its recording, use the voice's name.
+    Importing decodes it and marks the stretches worth hearing; you pick and cut the clips from there.</p>
+  {% if error %}<p class="note error">{{ error }}</p>{% endif %}
+  <form class="row" id="new-voice" method="post" action="/voices" enctype="multipart/form-data">
+    <label class="grow">Recording (any audio or video file) <input type="file" name="file" accept="audio/*,video/*" required></label>
+    <label>Name (defaults to the file name) <input name="name"></label>
+    <button class="primary">Create voice</button>
+  </form>
+</section>
+<p class="muted">Voices in {{ library }}, with how many of the {{ deliveries|length }} deliveries each has a clip for.</p>
+{% for voice in voices %}
+<section class="card row">
+  <h3 class="grow"><a href="/voices/{{ voice.name|urlencode }}">{{ voice.name }}</a>
+    {% if not voice.has_default %}<span class="badge fallback">no default.wav yet</span>{% endif %}
+    {% if voice.profile.rating %}<span class="badge" title="Your rating, from the voice's lab">{{ voice.profile.rating }}/10</span>{% endif %}
+    {% if voice.profile.description %}<span class="muted voice-description">{{ voice.profile.description }}</span>{% endif %}</h3>
+  {% if voice.created %}<span class="muted">created {{ voice.created }} · updated {{ voice.updated }}</span>{% endif %}
+  <span class="badge{{ ' ok' if voice.covered == deliveries|length }}">{{ voice.covered }} of {{ deliveries|length }} deliveries</span>
+  <a class="button" href="/voices/{{ voice.name|urlencode }}">Open lab</a>
+</section>
+{% else %}<p class="empty">No voices in {{ library }} yet.</p>{% endfor %}
+{% endblock %}
