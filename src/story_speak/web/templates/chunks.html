@@ -18,8 +18,8 @@
       <label>Chunks to render as fresh takes <input name="numbers" value="{{ stale }}" placeholder="e.g. 4, 9-11"
         data-count="#rerender-button" data-total="{{ total }}"></label>
       <label class="inline">continuity <select name="continuity"><option>rolling</option><option>fixed</option></select></label>
-      {% if not retry %}<label class="inline" title="Retries are off for this story; tick to give these chunks up to three takes anyway">
-        <input type="checkbox" name="retry" value="1"> with retries</label>{% endif %}
+      <label class="inline retry-override" title="Retries are off for this story; tick to give these chunks up to three takes anyway">
+        <input type="checkbox" name="retry" value="1"> with retries</label>
       <button class="primary" id="rerender-button" data-noun="chunk">Render {{ stale_count }} chunk{{ "s" if stale_count != 1 }}</button>
     </form>
     <form id="render-options" hx-post="/story/{{ name|urlencode }}/render-options" hx-trigger="change" hx-target="#chunk-note" hx-swap="innerHTML">

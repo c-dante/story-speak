@@ -145,9 +145,11 @@ function setValue(field, value) {
 // Re-renders come back with server values; put back what you'd typed anywhere except the form that sent the request,
 // which is meant to show its result (a saved card, a cleared Add form). The server wins where it rendered something
 // new: a rewrite that landed while its old text sat unsent in the box once stayed hidden behind that old text. A
-// field the morph kept holding a stale value gets the new one too, as does a select whose options were swapped in
-// place: the browser keeps the old option selected over the new one marked selected, then falls back to the first once
-// the old ones go. htmx runs afterSwap right after its beforeSwap.
+// field the morph kept holding a stale value gets the new one too. An untouched field in another form that the swap
+// left showing something else goes back to what the server rendered: a select whose options were swapped in place
+// keeps the old option selected over the new one marked selected, then falls back to the first once the old ones go.
+// The sending form's own fields are never reset, since a request that only fills a note leaves them as you set them.
+// htmx runs afterSwap right after its beforeSwap.
 let drafts = new Map();
 document.addEventListener("htmx:beforeSwap", (event) => {
   const sender = event.detail.requestConfig?.elt?.closest?.("form") ?? null;
@@ -155,8 +157,9 @@ document.addEventListener("htmx:beforeSwap", (event) => {
   fields().forEach((field) => {
     const key = fieldKey(field);
     if (!key) return;
-    const draft = field.form !== sender && changed(field);
-    drafts.set(key, { draft, value: field.type === "checkbox" || field.type === "radio" ? field.checked : field.value,
+    const fromSender = field.form === sender;
+    drafts.set(key, { draft: !fromSender && changed(field), untouched: !fromSender && !changed(field),
+                      value: field.type === "checkbox" || field.type === "radio" ? field.checked : field.value,
                       rendered: renderedValue(field) });
   });
 });
@@ -166,7 +169,7 @@ document.addEventListener("htmx:afterSwap", () => {
     if (!before) return;
     if (before.rendered !== renderedValue(field)) setValue(field, renderedValue(field));
     else if (before.draft) setValue(field, before.value);
-    else if (changed(field)) setValue(field, renderedValue(field));
+    else if (before.untouched && changed(field)) setValue(field, renderedValue(field));
   });
 });
 
