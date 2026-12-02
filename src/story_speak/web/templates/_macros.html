@@ -257,7 +257,7 @@
 {% endmacro %}
 
 {% macro preview_form(name, speaker, preview) %}
-{% call speak_box("preview-form-" ~ speaker|slug, "/story/" ~ name|urlencode ~ "/cast/" ~ speaker|urlencode ~ "/preview",
+{% call speak_box("preview-form-" ~ speaker|dom_id, "/story/" ~ name|urlencode ~ "/cast/" ~ speaker|urlencode ~ "/preview",
                   preview.line, preview, "Line (typed text isn't normalized; write numbers as words)") %}
   {% if speaker == narrator %}
   <label>Line
@@ -284,8 +284,11 @@
 {% endmacro %}
 
 
-{# A voice as the cast's pickers list it: its name, then the rating and a short cut of the description set in its lab. #}
-{% macro voice_label(v, profiles) %}{% set p = profiles.get(v) %}{{ v }}{% if p and p.rating %} · {{ p.rating }}/10{% endif %}{% if p and p.description %} · {{ p.description|truncate(40, true) }}{% endif %}{% endmacro %}
+{# A voice as the cast's pickers list it: its name, who else uses it in brackets, then the rating and a short cut of the
+   description set in its lab. #}
+{% macro voice_label(v, profiles, users={}) %}{% set p = profiles.get(v) %}{{ v }}{% if users.get(v) %} [{{ users[v]|join(", ") }}]{% endif %}{% if p and p.rating %} · {{ p.rating }}/10{% endif %}{% if p and p.description %} · {{ p.description|truncate(40, true) }}{% endif %}{% endmacro %}
+
+{% macro voice_options(voices, chosen, profiles, users) %}{% for v in voices %}<option value="{{ v }}" {{ 'selected' if v == chosen }}>{{ voice_label(v, profiles, users) }}</option>{% endfor %}{% endmacro %}
 
 {# The chosen voice's rating and whole description under its picker; nothing until it's rated or described. #}
 {% macro voice_profile_line(p) %}{% if p and (p.rating or p.description) %}<span class="voice-profile-line" title="Set in the voice's lab">
@@ -298,9 +301,14 @@
   <b>{{ t.dialogue }}</b> dialogue · {{ (t.spoken_share * 100)|round|int }}% of words spoken
   {%- if beats %} · per beat ≈ {{ '%.1f'|format(t.narration / beats) }} narration + {{ '%.1f'|format(t.dialogue / beats) }} dialogue{% endif %}</p>{% endif %}{% endmacro %}
 
+{# A voice clip's player: the clip as recorded, or through an effect at a strength when one is given. #}
+{% macro clip_audio(name, clip, effect) %}<audio controls preload="none" src="
+  {%- if effect %}/story/{{ name|urlencode }}/clips/heard?{{ {"clip": clip|string, "effect": effect.name, "strength": effect.strength}|urlencode }}
+  {%- else %}{{ media_url(clip) }}{% endif %}"></audio>{% endmacro %}
+
 {% macro speaker_card(name, card, note=none) %}
 <section class="card speaker">
-  <form id="speaker-{{ card.name|slug }}" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}" hx-target="closest section" hx-swap="outerHTML"
+  <form id="speaker-{{ card.name|dom_id }}" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}" hx-target="closest section" hx-swap="outerHTML"
         hx-trigger="submit, change from:find select[name$=voice]">
     {% set base_effect %}<span class="inline" title="The voice effect {{ 'their spoken lines start' if card.narrator else 'they start' }} with. A ♪ change on the Script tab replaces it from that line on; it doesn't add to it.">Base effect
       {{ effect_picker(card.effects, card.base_effect, card.base_strength, prefix="base_") }}</span>{% endset %}
@@ -316,14 +324,14 @@
               title="Llama writes the description from the chapter summaries, their lines and the paragraphs they're in; llama has to be running">✦ Describe</button>{% endif %}
     </div>
     <div class="row voice-row">
-      <label>{{ 'Narration voice' if card.narrator else 'Voice' }} <select name="voice">{% for v in card.voices %}<option value="{{ v }}" {{ 'selected' if v == card.voice }}>{{ voice_label(v, card.profiles) }}</option>{% endfor %}</select>
+      <label>{{ 'Narration voice' if card.narrator else 'Voice' }} <select name="voice" id="voice-{{ card.name|dom_id }}">{{ voice_options(card.voices, card.voice, card.profiles, card.voice_users) }}</select>
         {{ voice_profile_line(card.profiles.get(card.voice)) }}</label>
       {{ base_effect if not card.narrator }}
     </div>
     {% if card.narrator %}
     <div class="row voice-row">
-      <label title="The voice for the narrator's own quoted lines">Speaking voice <select name="dialogue_voice">
-        {% for v in [same_voice] + card.voices[1:] %}<option value="{{ v }}" {{ 'selected' if v == card.dialogue_voice }}>{{ voice_label(v, card.profiles) }}</option>{% endfor %}
+      <label title="The voice for the narrator's own quoted lines">Speaking voice <select name="dialogue_voice" id="dialogue-voice-{{ card.name|dom_id }}">
+        {{ voice_options([same_voice] + card.voices[1:], card.dialogue_voice, card.profiles, card.voice_users) }}
       </select>{{ voice_profile_line(card.profiles.get(card.dialogue_voice)) }}</label>
       {{ base_effect }}
     </div>
@@ -345,16 +353,19 @@
       {{ note_line(note) }}
     </div>
   </form>
+  {% set fx = card.clip_effect %}
+  {% set through %}{% if fx %} <span class="badge" title="Played through the base effect as saved; Save after changing it to hear the new one{{ '. A narrator\'s base effect only reaches the lines they speak, not narration' if card.narrator }}">through {{ effect_text(fx.name, fx.strength) }}{{ ' · spoken lines' if card.narrator }}</span>{% endif %}{% endset %}
+  {% set clips_fx = fx if not card.narrator or card.dialogue_voice == same_voice else none %}
   <div class="row top">
     <div>
-      <div class="head">Clips</div>
-      {% for clip in card.clips %}<div class="clip"><span class="badge">{{ clip.stem }}</span><audio controls preload="none" src="{{ media_url(clip) }}"></audio></div>
+      <div class="head">Clips{{ through if clips_fx }}</div>
+      {% for clip in card.clips %}<div class="clip"><span class="badge">{{ clip.stem }}</span>{{ clip_audio(name, clip, clips_fx) }}</div>
       {% else %}<span class="badge{{ ' warn' if card.folder }}">{{ 'no clips' if card.folder else 'built-in voice' }}</span>{% endfor %}
     </div>
     {% if card.speaking_clips %}
     <div>
-      <div class="head">Speaking clips</div>
-      {% for clip in card.speaking_clips %}<div class="clip"><span class="badge">{{ clip.stem }}</span><audio controls preload="none" src="{{ media_url(clip) }}"></audio></div>{% endfor %}
+      <div class="head">Speaking clips{{ through }}</div>
+      {% for clip in card.speaking_clips %}<div class="clip"><span class="badge">{{ clip.stem }}</span>{{ clip_audio(name, clip, fx) }}</div>{% endfor %}
     </div>
     {% endif %}
     <div>
@@ -380,7 +391,7 @@
     </div>
     {% endif %}
   </div>
-  <details id="preview-{{ card.name|slug }}" hx-preserve><summary>Preview</summary>{{ preview_form(name, card.name, card.preview) }}</details>
+  <details id="preview-{{ card.name|dom_id }}" hx-preserve><summary>Preview</summary>{{ preview_form(name, card.name, card.preview) }}</details>
 </section>
 {% endmacro %}
 

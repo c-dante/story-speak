@@ -310,8 +310,9 @@ def classify_speakers(
     next_text: str,
     cast: Cast,
     lookup: dict[str, str],
+    neighbours: tuple[SegmentedParagraph | None, SegmentedParagraph | None] = (None, None),
 ) -> tuple[AttributedParagraph, dict[str, dict[str, float]]]:
-    rules, _, _ = attribution_rules(paragraph, lookup)
+    rules, _, _ = attribution_rules(paragraph, lookup, *neighbours)
     descriptions = speaker_descriptions(cast)
     everyone = [NARRATOR, *(c.name for c in cast.characters)]
     scored = {}
@@ -362,7 +363,9 @@ def run_attribute(args):
         window = segments[max(0, position - CONTEXT_PARAGRAPHS) : position]
         previous = [done[p.paragraph] for p in window if p.paragraph in done]
         has_dialogue = any(s.kind == "dialogue" for s in paragraph.spans)
-        next_text = segments[position + 1].text if position + 1 < len(segments) else ""
+        following = segments[position + 1] if position + 1 < len(segments) else None
+        next_text = following.text if following else ""
+        neighbours = (segments[position - 1] if position else None, following)
         if not has_dialogue:
             labels = narration_only_labels(paragraph)
         else:
@@ -370,11 +373,11 @@ def run_attribute(args):
             with timer(f"Paragraph {position + 1}/{len(segments)}"):
                 labels = ask_labels(client, paragraph, previous, next_text, cast, speakers)
 
-        row = apply_labels(paragraph, labels, lookup)
+        row = apply_labels(paragraph, labels, lookup, *neighbours)
         scored = {}
         if has_dialogue:
             classifier = LlamaChoiceClassifier(args.llm_url, args.model)
-            row, scored = classify_speakers(classifier, row, paragraph, previous, next_text, cast, lookup)
+            row, scored = classify_speakers(classifier, row, paragraph, previous, next_text, cast, lookup, neighbours)
         for span in [s for s in row.spans if s.needs_review and s.suggested is None]:
             span_question = review.question(row, span.id, speakers, context_for(previous), scored.get(span.id, {}))
             row = asker.ask(span_question, lambda answer: review.resolve(row, span_question, answer))

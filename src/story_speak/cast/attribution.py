@@ -205,7 +205,9 @@ _PRONOUNS = {"he", "she", "they"}
 SPEECH_VERBS = (
     r"(?:said|says|asked|asks|replied|answered|whispered|shouted|yelled|screamed|shrieked|cried|exclaimed|muttered|"
     r"murmured|called|added|teased|continued|laughed|sighed|snapped|mentioned|announced|gasped|told|began|insisted|"
-    r"admitted|agreed|giggled|chuckled|snickered|groaned|growled|demanded|joked|suggested|stammered|breathed)"
+    r"admitted|agreed|giggled|chuckled|snickered|groaned|growled|demanded|joked|suggested|stammered|breathed|spoke|"
+    r"interrupted|explained|responded|remarked|observed|retorted|declared|repeated|pleaded|warned|wondered|stated|"
+    r"noted|offered|urged|protested|objected|blurted)"
 )
 _SOUND_VERBS = {
     "laughed": "[laugh]", "giggled": "[chuckle]", "chuckled": "[chuckle]", "snickered": "[chuckle]", "sighed": "[sigh]",
@@ -216,9 +218,13 @@ _WHO = r"(?P<who>[Ii]|[Hh]e|[Ss]he|[Tt]hey|[A-Z][a-z]+(?: [A-Z][a-z]+)?)"
 _OBJECT = r"(?:\s+(?:to\s+)?(?:me|him|her|them|us))?"
 _ADVERB = r"(?:\s+\w+ly)?"
 _TRAIL = r"[\s,.:;!?—–-]*$"
-_TAG_RE = re.compile(rf"^{_WHO}{_ADVERB}\s+{SPEECH_VERBS}{_OBJECT}{_ADVERB}{_TRAIL}")
-_INVERTED_TAG_RE = re.compile(rf"^{SPEECH_VERBS}\s+{_WHO}{_TRAIL}")
-_ACTION_TAG_RE = re.compile(rf"^{_WHO}\s+(?P<action>[^,]+?),?\s+and\s+{SPEECH_VERBS}{_OBJECT}{_ADVERB}{_TRAIL}")
+_LEAD = r"(?:(?:[A-Z][a-z]+,|[Tt]hen|[Aa]nd|[Ss]o|[Nn]ow|[Bb]ut|[Ff]inally|[Aa]t last),?\s+)*"
+_TAG_RE = re.compile(rf"^{_LEAD}{_WHO}{_ADVERB}\s+{SPEECH_VERBS}{_OBJECT}{_ADVERB}{_TRAIL}")
+_INVERTED_TAG_RE = re.compile(rf"^{_LEAD}{SPEECH_VERBS}\s+{_WHO}{_TRAIL}")
+_ACTION_TAG_RE = re.compile(rf"^{_LEAD}{_WHO}\s+(?P<action>[^,]+?),?\s+and\s+{SPEECH_VERBS}{_OBJECT}{_ADVERB}{_TRAIL}")
+_COLON_TAG_RE = re.compile(rf"^{_LEAD}{_WHO}{_ADVERB}\s+{SPEECH_VERBS}\b[^:\"“]*:\s*$")
+_SENTENCE_GAP_RE =re.compile(r"(?:(?<=[.!?…])|(?<=[.!?…][\"”’']))\s+")
+_LEADS_IN = (":", ",")
 
 
 def _speaker_of(who: str, lookup: dict[str, str]) -> str | None:
@@ -232,40 +238,69 @@ def _speaker_of(who: str, lookup: dict[str, str]) -> str | None:
 def _attributed_dialogue(spans: list[Span], index: int) -> list[str]:
     before = spans[index - 1] if index > 0 and spans[index - 1].kind == "dialogue" else None
     after = spans[index + 1] if index + 1 < len(spans) and spans[index + 1].kind == "dialogue" else None
-    if after and spans[index].text.rstrip().endswith((",", ":")):
-        return [after.id, *([before.id] if before else [])]
+    text = spans[index].text.rstrip()
+    if after and text.endswith(":"):
+        return [after.id]
+    if after and text.endswith(","):
+        return [after.id, *([before.id] if before and before.text.rstrip().endswith(",") else [])]
     return [s.id for s in (before or after,) if s]
 
 
+# A speech tag in narration: the whole of it, or its last sentence when it leads into the quote after it ("He sat down.
+# Then Holmes said:"). One ending in a colon may say how it's spoken ("she spoke in a warm, calm voice:"); that goes
+# with it. Gives the match, whether it is a bare tag, and the narration before it.
+def _read_tag(text: str, leads_into_quote: bool) -> tuple[re.Match, bool, str] | None:
+    *head, tail = _SENTENCE_GAP_RE.split(text.strip()) if leads_into_quote else [text.strip()]
+    tag = _TAG_RE.match(tail) or _INVERTED_TAG_RE.match(tail) or (_COLON_TAG_RE.match(tail) if leads_into_quote else None)
+    match = tag or _ACTION_TAG_RE.match(tail)
+    return (match, bool(tag), " ".join(head)) if match else None
+
+
+def _tag_action(match: re.Match, tag: bool, head: str) -> tuple[str, str]:
+    who = match.group("who")
+    action = "" if tag else f"{who[0].upper()}{who[1:]} {match.group('action').strip(' ,')}."
+    kept = " ".join(part for part in (head, action) if part)
+    return ("rewrite", kept) if kept else ("drop", "")
+
+
+def _leads_in(span: Span) -> bool:
+    return span.kind == "narration" and span.text.rstrip().endswith(_LEADS_IN)
+
+
 # Reads "I said," / "Holmes replied." / "He smiled and said," next to a quote: who spoke, and what to do with the tag.
-# A sound in the tag ("Mary giggled.") becomes an event tag on the line, leading it when the tag comes first and
-# trailing it otherwise, keyed by dialogue span id as the fields it sets.
+# Narration ending in "said:" or "said," reaches across into the paragraph before or after when the quote is there, as
+# in a story that sets "Then Holmes said:" on its own line. A sound in the tag ("Mary giggled.") becomes an event tag
+# on the line, leading it when the tag comes first and trailing it otherwise, keyed by dialogue span id as the fields it sets.
 def attribution_rules(
-    paragraph: SegmentedParagraph, lookup: dict[str, str]
+    paragraph: SegmentedParagraph, lookup: dict[str, str],
+    before: SegmentedParagraph | None = None, after: SegmentedParagraph | None = None,
 ) -> tuple[dict[str, str], dict[str, tuple[str, str]], dict[str, dict[str, list[str]]]]:
     speakers, actions, sounds = {}, {}, {}
-    spans = paragraph.spans
+    own = paragraph.spans
+    lead = before.spans[-1] if before and before.spans and own and own[0].kind == "dialogue" and _leads_in(before.spans[-1]) else None
+    follow = after.spans[0] if after and after.spans and own and _leads_in(own[-1]) and after.spans[0].kind == "dialogue" else None
+    spans = [*([lead] if lead else []), *own, *([follow] if follow else [])]
     for index, span in enumerate(spans):
         if span.kind != "narration":
             continue
-        text = span.text.strip()
-        tag = _TAG_RE.match(text) or _INVERTED_TAG_RE.match(text)
-        match = tag or _ACTION_TAG_RE.match(text)
-        if not match:
+        quote_after = index + 1 < len(spans) and spans[index + 1].kind == "dialogue"
+        read = _read_tag(span.text, quote_after and _leads_in(span))
+        if not read:
             continue
-        who = match.group("who")
+        match, tag, head = read
         targets = _attributed_dialogue(spans, index)
-        speaker = _speaker_of(who, lookup)
+        speaker = _speaker_of(match.group("who"), lookup)
         if not targets or not speaker:
             continue
         speakers.update({target: speaker for target in targets})
-        rewrite = f"{who[0].upper()}{who[1:]} {match.group('action').strip(' ,')}." if not tag else ""
-        actions[span.id] = ("drop", "") if tag else ("rewrite", rewrite)
-        sound = _SOUND_RE.search(text, 0 if tag else match.end("action"))
+        actions[span.id] = _tag_action(match, tag, head)
+        sound = _SOUND_RE.search(match.string, 0 if tag else match.end("action"))
         if sound:
-            leads = index + 1 < len(spans) and targets[0] == spans[index + 1].id
+            leads = quote_after and targets[0] == spans[index + 1].id
             sounds.setdefault(targets[0], {})["tags" if leads else "end_tags"] = [_SOUND_VERBS[sound.group()]]
-    return speakers, actions, sounds
+    ids = {s.id for s in own}
+    return ({k: v for k, v in speakers.items() if k in ids}, {k: v for k, v in actions.items() if k in ids},
+            {k: v for k, v in sounds.items() if k in ids})
 
 
 def _speaker_for_pronoun(model_speaker: str, lookup: dict[str, str]) -> str:
@@ -327,9 +362,12 @@ def assign_speaker(row: AttributedParagraph, span_id: str, speaker: str, confide
 
 # Applies model labels to a segmented paragraph; explicit attribution in the text wins, anything doubtful is flagged, and
 # the model's drops and rewrites of narration wait on the Script tab as suggestions, unless it's dropping a short speech tag.
-def apply_labels(paragraph: SegmentedParagraph, labels: list[dict], lookup: dict[str, str]) -> AttributedParagraph:
+def apply_labels(
+    paragraph: SegmentedParagraph, labels: list[dict], lookup: dict[str, str],
+    before: SegmentedParagraph | None = None, after: SegmentedParagraph | None = None,
+) -> AttributedParagraph:
     by_id = {label["id"]: label for label in labels}
-    speakers, actions, sounds = attribution_rules(paragraph, lookup)
+    speakers, actions, sounds = attribution_rules(paragraph, lookup, before, after)
     spans = [
         _resolve(span, by_id.get(span.id), lookup, speakers.get(span.id), actions.get(span.id)).model_copy(
             update=sounds.get(span.id, {}))

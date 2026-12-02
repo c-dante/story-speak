@@ -1,4 +1,5 @@
 import difflib
+import hashlib
 import random
 import re
 import time
@@ -137,6 +138,12 @@ def chunks_of(story: Story) -> list[Chunk]:
     except StoryError as e:
         story.skip(e)
         return []
+
+
+# A name as part of an element id, readable and different for every different name: slug alone merges "Mr. Hale" with
+# "Mr Hale" and every name with no Latin letters, so htmx swapped one card's update into all of them.
+def dom_id(name: str) -> str:
+    return f"{slug(name)}-{hashlib.sha1(name.encode()).hexdigest()[:6]}"
 
 
 def speakers_of(cast: Cast | None) -> list[str]:
@@ -582,6 +589,40 @@ def lines_by_story(story: Story) -> dict[str, list[tuple[str, int, str]]]:
     return where
 
 
+# Who else in the cast uses each voice, built-in included, so a picker can show duplicates; the speaker's own uses are left out.
+def voice_users(cast: Cast, speaker: str) -> dict[str, list[str]]:
+    uses = [(NARRATOR, NARRATOR, cast.narrator.voice), *((c.name, c.name, c.voice) for c in cast.characters)]
+    if cast.narrator.dialogue_voice:
+        uses.append((NARRATOR, f"{NARRATOR} (speaking)", cast.narrator.dialogue_voice))
+    users: dict[str, list[str]] = {}
+    for owner, label, voice in uses:
+        if owner != speaker:
+            users.setdefault(voice or BUILT_IN, []).append(label)
+    return users
+
+
+def _library_choices(library: Path) -> tuple[list[str], dict]:
+    voices = library_voices(library)
+    return [BUILT_IN, *voices], {v: VoiceLab(library / v).profile() for v in voices}
+
+
+# Every other speaker's voice pickers, for redrawing their options after one speaker's voice changes.
+def voice_pickers(story: Story, cast: Cast, changed: str) -> list[dict]:
+    voices, profiles = _library_choices(voice_library(cast, story.work))
+    pickers = []
+    for speaker in speakers_of(cast):
+        if speaker == changed:
+            continue
+        _, entry = voice_owner(cast, speaker)
+        narrator = isinstance(entry, Narrator)
+        pickers.append({
+            "name": speaker, "narrator": narrator, "voices": voices, "profiles": profiles,
+            "users": voice_users(cast, speaker), "voice": entry.voice or BUILT_IN,
+            "dialogue_voice": (entry.dialogue_voice if narrator else None) or SAME_VOICE,
+        })
+    return pickers
+
+
 def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], where: list[tuple[str, int, str]] | None = None) -> dict:
     _, entry = voice_owner(cast, speaker)
     narrator = speaker == NARRATOR
@@ -602,14 +643,17 @@ def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], wh
     own = Counter(c.delivery for c in chunks if c.speaker == speaker and c.kind == usual_kind(speaker))
     names = entry.names if isinstance(entry, Narrator) else entry.aliases
     effects = load_library()
+    voices, profiles = _library_choices(library)
+    base = effect_named(effects, entry.base_effect) if entry.base_effect and entry.base_strength else None
     return {
+        "clip_effect": {"name": base.name, "strength": entry.base_strength} if base else None,
         "name": speaker, "narrator": narrator, "voice": entry.voice or BUILT_IN,
         "dialogue_voice": speaking_voice or SAME_VOICE,
         "names": ", ".join(names), "description": entry.description, "base_effect": entry.base_effect,
         "base_strength": entry.base_strength, "effects": effects.effects,
         "color": speaker_color(speaker, speakers_of(cast), usual_kind(speaker)),
-        "voices": [BUILT_IN, *library_voices(library)],
-        "profiles": {v: VoiceLab(library / v).profile() for v in library_voices(library)},
+        "voices": voices, "profiles": profiles,
+        "voice_users": voice_users(cast, speaker),
         "clips": sorted(folder.glob("*.wav")) if folder and folder.is_dir() else [], "folder": folder,
         "speaking_clips": sorted(speaking_folder.glob("*.wav")) if speaking_folder and speaking_folder.is_dir() else [],
         "needs": needs, "where": where or [], "voice_changes": voice_changes_of(story, speaker, effects),

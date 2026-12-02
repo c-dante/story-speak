@@ -120,6 +120,33 @@ def name_narrator(cast: Cast, name: str) -> Cast:
     return cast
 
 
+# Brings another story's cast into this one (a later part of the same story): a character who goes by any of the
+# source's names keeps their name here and takes the source's voice, settings and description; source characters
+# who are this narrator are left out, the rest are added, and characters only this story has stay as they are.
+def copy_cast(cast: Cast | None, source: Cast, voice_library: str) -> Cast:
+    if cast is None:
+        return source.model_copy(deep=True, update={"voice_library": voice_library})
+    cast = cast.model_copy(deep=True, update={"voice_library": voice_library})
+    narrator_names = {n.lower() for n in cast.narrator.names}
+    cast.narrator = source.narrator.model_copy(deep=True, update={
+        "names": _unique([*cast.narrator.names, *source.narrator.names]),
+        "description": source.narrator.description or cast.narrator.description,
+    })
+    for incoming in source.characters:
+        names = [incoming.name, *incoming.aliases]
+        if narrator_names & {n.lower() for n in names}:
+            continue
+        match = next((c for c in (goes_by(cast, n) for n in names) if c), None)
+        if match is None:
+            cast.characters.append(incoming.model_copy(deep=True))
+            continue
+        match.aliases = _unique([*match.aliases, *names], exclude=match.name)
+        match.description = incoming.description or match.description
+        match.voice, match.sampling = incoming.voice, incoming.sampling.model_copy()
+        match.base_effect, match.base_strength = incoming.base_effect, incoming.base_strength
+    return cast
+
+
 # Folds one character into another who is the same person: their names become the keeper's aliases and the entry goes away.
 def merge_into(cast: Cast, name: str, keeper_name: str) -> Cast:
     if not keeper_name or keeper_name == name:

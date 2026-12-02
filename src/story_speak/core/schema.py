@@ -650,6 +650,16 @@ def as_memberships(row):
     return row
 
 
+# Segments from chatterbox's voice lab carry its speaker search's match; a segment the search found reads as suggested.
+def _without_speaker_search(row):
+    if not isinstance(row, dict) or not {"matched", "match_score"} & row.keys() and row.get("origin") != "matched":
+        return row
+    row = {k: v for k, v in row.items() if k not in ("matched", "match_score")}
+    if row.get("origin") == "matched":
+        row["origin"] = "suggested"
+    return row
+
+
 # A stretch of a source's audio.wav, start to end in seconds: suggested by the analysis (whole phrases between pauses,
 # 6-15 s) or created by dragging, and adjusted once its range is edited. Segments may overlap. Listened means it was
 # played as a segment. stale means cues and score were measured on an older range (Refresh re-measures);
@@ -674,7 +684,7 @@ class Segment(Record):
     @model_validator(mode="before")
     @classmethod
     def old_delivery(cls, row):
-        return as_memberships(row)
+        return as_memberships(_without_speaker_search(row))
 
     @property
     def label(self) -> str:

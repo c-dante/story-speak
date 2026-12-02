@@ -7,7 +7,7 @@ _NEWLINE_RE = re.compile(r"\n")
 _HAS_WORD_RE = re.compile(r"\w")
 _CLOSING_QUOTE = {'"': '"', "“": "”"}
 _LEADING_PUNCT = " ,;:.!?-—–"
-_SPEECH_PUNCT_RE = re.compile(r"[.,;:!?…—–]")
+_SPEECH_PUNCT_RE = re.compile(r"[.,;:!?…—–]|-\s*$")
 _TERM_MAX_WORDS = 3
 _INDENTED_RE = re.compile(r"^[ \t]+\S")
 _MID_SENTENCE_RE = re.compile(r"[\w,;-]$")
@@ -72,8 +72,8 @@ def _unwrap(lines: list[str], width: int) -> list[list[str]]:
     return paragraphs
 
 
-# A quoted term rather than a line: a few words with no punctuation, as in genetic "keying" or a lab called "Lab C";
-# one opened right after a word may end with the sentence's own stop, as in a "mini-vacation."
+# A quoted term rather than a line: a few words with no punctuation and not broken off with a hyphen, as in genetic
+# "keying" or a lab called "Lab C"; one opened right after a word may end with the sentence's own stop, as in a "mini-vacation."
 def _is_quoted_term(quoted: str, before: str) -> bool:
     words = quoted.rstrip(".,") if before.rstrip()[-1:].isalnum() else quoted
     return len(quoted.split()) <= _TERM_MAX_WORDS and not _SPEECH_PUNCT_RE.search(words)

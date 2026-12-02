@@ -1,6 +1,7 @@
 from story_speak.cast.attribution import CAST_STYLES, apply_labels, build_cast, merge_cast, narrator_candidates, speaker_lookup
 from story_speak.cast.reviews import NarratorReview
 from story_speak.core.schema import Answer, AttributedParagraph, Cast, Character, Narrator, SegmentedParagraph, TextPlan
+from story_speak.text.segment import split_spans
 from story_speak.text.text_prep import build_chunks
 
 
@@ -78,6 +79,54 @@ def test_explicit_attribution_in_the_text_overrides_the_models_guess():
     assert resolved(replied, [label("p9s0", speaker="narrator"), label("p9s1", action="keep")]) == [
         ("Holmes", "keep", "Quite so!", False),
         ("narrator", "drop", "Holmes replied.", False),
+    ]
+
+
+# Catches a story that writes "Then Holmes said:" on its own line keeping the tag in the narration, and its quote losing
+# the speaker the tag names; a lead-in not followed by a quote stays as written.
+def test_a_lead_in_tag_before_a_quote_is_dropped_and_names_its_speaker_across_paragraphs():
+    lookup = speaker_lookup(HOLMES_CAST)
+    joined = two_spans(0, "Then Holmes said:", "You have been in Afghanistan.")
+    lead, quote = paragraph(1, ("narration", "He sat down. Then Holmes said:")), paragraph(2, ("dialogue", "I perceive it."))
+    mine, reply = paragraph(3, ("narration", "And so I said:")), paragraph(4, ("dialogue", "How?"))
+    no_quote = paragraph(5, ("narration", "Holmes said:"))
+    after = paragraph(6, ("narration", "Nothing more."))
+
+    def row(p, before=None, following=None):
+        labels = [label(s.id) for s in p.spans]
+        return [(s.speaker, s.action, s.text) for s in apply_labels(p, labels, lookup, before, following).spans]
+
+    assert row(joined) == [("narrator", "drop", "Then Holmes said:"), ("Holmes", "keep", "You have been in Afghanistan.")]
+    assert row(lead, following=quote) == [("narrator", "rewrite", "He sat down.")]
+    assert row(quote, before=lead) == [("Holmes", "keep", "I perceive it.")]
+    assert row(mine, following=reply) == [("narrator", "drop", "And so I said:")]
+    assert row(reply, before=mine) == [("narrator", "keep", "How?")]
+    assert row(no_quote, following=after) == [("narrator", "keep", "Holmes said:")]
+
+
+# Catches colon-led tags inside a paragraph being read aloud: an opening word ("Instead,"), a manner phrase before the
+# colon ("in a low, dry voice:") or a verb like "interrupted" hiding the tag, or ordinary narration after a quote being cut.
+def test_colon_led_tags_with_openers_and_manner_phrases_are_dropped():
+    lookup = speaker_lookup(HOLMES_CAST)
+    texts = [
+        'Instead, Holmes whispered: "Not a word to the landlady." And I was glad to be out of the cold.',
+        'Then he spoke in a low, dry voice: "You have been in Afghanistan, I perceive." Then I interrupted: '
+        '"How on earth did you know that?" Then he continued, "Never mind."',
+    ]
+
+    def row(text):
+        segmented = SegmentedParagraph(paragraph=0, text=text, spans=split_spans(text, 0))
+        labels = [label(s.id) for s in segmented.spans]
+        return [(s.speaker, s.action, s.text) for s in apply_labels(segmented, labels, lookup).spans]
+
+    assert row(texts[0]) == [
+        ("narrator", "drop", "Instead, Holmes whispered:"), ("Holmes", "keep", "Not a word to the landlady."),
+        ("narrator", "keep", "And I was glad to be out of the cold."),
+    ]
+    assert row(texts[1]) == [
+        ("narrator", "drop", "Then he spoke in a low, dry voice:"), ("Holmes", "keep", "You have been in Afghanistan, I perceive."),
+        ("narrator", "drop", "Then I interrupted:"), ("narrator", "keep", "How on earth did you know that?"),
+        ("narrator", "drop", "Then he continued,"), ("Holmes", "keep", "Never mind."),
     ]
 
 

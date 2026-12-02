@@ -21,7 +21,7 @@ from story_speak.text.chapters import (
     ChapterRange, add_suggested, edit_summary, merge_with_previous, rename_chapter, start_chapter, suggest_chapters,
     use_suggestions,
 )
-from story_speak.cast.cast_edits import add_character, fold_into_narrator, merge_into, parse_sampling, remove_character, update_speaker
+from story_speak.cast.cast_edits import add_character, copy_cast, fold_into_narrator, merge_into, parse_sampling, remove_character, update_speaker
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -145,6 +145,7 @@ templates.env.globals.update(
 )
 templates.env.filters["qs"] = query_string
 templates.env.filters["slug"] = slug
+templates.env.filters["dom_id"] = views.dom_id
 templates.env.filters["filesize"] = storage.format_bytes
 
 
@@ -449,15 +450,16 @@ def cast_context(story: Story) -> dict:
     cast = views.cast_of(story)
     if isinstance(story, Branch):
         return {"cards": [], "library": None, "shared_cast": cast, "story_name": story.story.name}
+    sources = [s for s in views.stories(root()) if s != story.name and Story(root() / s).has(CAST)]
     if not cast:
-        return {"cards": [], "library": None}
+        return {"cards": [], "library": None, "cast_sources": sources}
     chunks = views.chunks_of(story)
     where = views.lines_by_story(story)
     describing = queued_targets(runner, story.name, "describe")
     return {
         "cards": [views.speaker_card(story, cast, speaker, chunks, where.get(speaker)) | {"describing": speaker in describing}
                   for speaker in views.speakers_of(cast)],
-        "library": voice_library(cast, story.work), "describing": bool(describing),
+        "library": voice_library(cast, story.work), "describing": bool(describing), "cast_sources": sources,
     }
 
 
@@ -499,8 +501,26 @@ def save_speaker(
         note = ("ok", f"Saved {speaker}. Voice and sampling changes show up as outdated chunks to re-render.")
     except ValueError as e:
         note = ("error", str(e))
-    card = views.speaker_card(story, story.cast(), speaker, views.chunks_of(story), views.lines_by_story(story).get(speaker))
-    return render_page(request, "_card.html", name=name, card=card, note=note)
+    cast = story.cast()
+    card = views.speaker_card(story, cast, speaker, views.chunks_of(story), views.lines_by_story(story).get(speaker))
+    return render_page(request, "_card.html", name=name, card=card, note=note, pickers=views.voice_pickers(story, cast, speaker))
+
+
+# A clip from the story's voice library through an effect, as a speaker's base effect makes it sound; ffmpeg only, no model.
+@app.get("/story/{name}/clips/heard")
+def voice_clip_heard(name: str, clip: str, effect: str, strength: float):
+    story = open_story(name)
+    cast = views.cast_of(story)
+    if cast is None:
+        raise HTTPException(404, f"{name} has no cast yet. Run its cast pass first.")
+    found = effect_named(load_library(), effect)
+    if found is None:
+        raise HTTPException(404, f"No effect called {effect}. Pick one on the speaker's card.")
+    try:
+        heard = effects_views.preview_effect(found, strength, Path(clip), voice_library(cast, story.work))
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return FileResponse(heard)
 
 
 # Adds a character the cast pass missed, starting the cast when the pass never ran; it gets the voice named after it, if any.
@@ -515,6 +535,28 @@ def add_speaker(request: Request, name: str, character: str = Form(""), names: s
         story.write_cast(add_character(cast, character, names, description, voice))
         settle_questions(story)
         note = ("ok", f"Added {' '.join(character.split())}. Pick their voice on the card.")
+    except ValueError as e:
+        note = ("error", str(e))
+    return render_page(request, "_cast_list.html", name=name, note=note, **cast_context(story))
+
+
+# Copies another story's cast into this one, for a story told in parts; see copy_cast for how they combine.
+@app.post("/story/{name}/copy-cast", response_class=HTMLResponse)
+def copy_cast_from(request: Request, name: str, source: str = Form("")):
+    story = open_story(name)
+    try:
+        if isinstance(story, Branch):
+            raise ValueError(f"{name} uses {story.story.name}'s cast. Copy a cast on {story.story.name}'s Cast tab.")
+        if not source or source == name:
+            raise ValueError("Pick another story to copy the cast from.")
+        origin = open_story(source)
+        if not origin.has(CAST):
+            raise ValueError(f"{source} has no cast yet. Run its cast pass first.")
+        origin_cast = origin.cast()
+        library = os.path.relpath((origin.work / origin_cast.voice_library).resolve(), story.work.resolve())
+        story.write_cast(copy_cast(views.cast_of(story), origin_cast, library))
+        settle_questions(story)
+        note = ("ok", f"Copied {source}'s cast. Voice changes show up as outdated chunks to re-render.")
     except ValueError as e:
         note = ("error", str(e))
     return render_page(request, "_cast_list.html", name=name, note=note, **cast_context(story))

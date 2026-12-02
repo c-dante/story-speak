@@ -25,3 +25,13 @@
   <label class="grow">Description <input name="description"></label>
   <button class="primary">Add</button>
 </form>
+{% if cast_sources %}
+<form class="card row" id="copy-cast" hx-post="/story/{{ name|urlencode }}/copy-cast" hx-target="#cast-list" hx-swap="innerHTML"
+      hx-confirm="Copy that story's cast here? Characters it shares with this one take its voices, settings and descriptions.">
+  <h3>Copy a cast</h3>
+  <p class="muted grow">For a story told in parts. Characters found under any of their names keep this story's name and take
+    the other's voice and settings; the rest are added, and characters only this story has stay.</p>
+  <label>From <select name="source">{% for s in cast_sources %}<option>{{ s }}</option>{% endfor %}</select></label>
+  <button class="primary">Copy</button>
+</form>
+{% endif %}

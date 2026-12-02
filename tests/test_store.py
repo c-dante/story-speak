@@ -103,6 +103,28 @@ def test_lab_segments_are_found_by_id_across_sources(tmp_path: Path):
     assert (lab.next_segment_id("s1"), lab.next_segment_id("s12")) == ("s1r5", "s12r2")
 
 
+# Catches a voice lab brought over from chatterbox losing every segment its speaker search found or scored, along with
+# the deliveries filed under them.
+def test_segments_from_the_retired_speaker_search_still_read(tmp_path: Path):
+    lab = VoiceLab(tmp_path / "alto")
+    source = tmp_path / "alto" / "lab" / "sources" / "s1"
+    source.mkdir(parents=True)
+    rows = [
+        {"id": "s1r1", "source": "s1", "start": 0, "end": 7, "matched": "voice", "match_score": 0.81},
+        {"id": "s1r2", "source": "s1", "start": 8, "end": 12, "origin": "matched", "matched": "tender", "match_score": 0.7,
+         "deliveries": [{"delivery": "tender", "enabled": True, "order": 0}]},
+        {"id": "s1r3", "source": "s1", "start": 13, "end": 15, "matched": None, "match_score": None},
+    ]
+    (source / "segments.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    found = lab.segments("s1")
+
+    assert [(s.id, s.origin, [m.delivery for m in s.deliveries]) for s in found] == [
+        ("s1r1", "suggested", []), ("s1r2", "suggested", ["tender"]), ("s1r3", "suggested", []),
+    ]
+    assert lab.skipped == []
+
+
 # Catches a dropped delivery (whisper, shout, …) making every older script line that used it unreadable.
 def test_retired_deliveries_read_as_their_nearest_kept_one(tmp_path: Path):
     spans = [{"id": f"p0s{n}", "kind": "dialogue", "source": "Hi.", "text": "Hi.", "speaker": "Holmes", "delivery": old,

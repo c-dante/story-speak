@@ -47,6 +47,17 @@ def test_quoted_term_may_end_with_the_sentence_stop():
     ]
 
 
+# Catches a short line broken off with a hyphen read as a quoted term and left in the narration, while a hyphen inside
+# a term keeps it one.
+def test_a_line_broken_off_with_a_hyphen_is_dialogue():
+    assert spans_of('"You mean-" she looked to the doctor expectantly. "Wait--" A "half-life" later.') == [
+        ("dialogue", "You mean-"),
+        ("narration", "she looked to the doctor expectantly."),
+        ("dialogue", "Wait--"),
+        ("narration", 'A "half-life" later.'),
+    ]
+
+
 # Catches an inch mark (5'-4") opening a quote that swallows the rest of the paragraph as dialogue.
 def test_inch_mark_is_not_a_quote():
     assert spans_of('The man stood 6\'-2", and he wore a mask. "I\'m 6\'2" in my boots," he said.') == [

@@ -77,6 +77,34 @@ def sound_tags(text: str) -> str:
     return _REPEATED_TAG_RE.sub(r"\1", _SPACES_RE.sub(" ", text)).strip()
 
 
+_STUTTER_RE = re.compile(r"(?<![\w-])((?:[A-Za-z]{1,3}-)+)([A-Za-z]+)\b")
+_VOWELS = set("aeiouy")
+_DRAWN_ONSET_RE = re.compile(r"\b([b-df-hj-np-tv-z])\1{2,}(?=[aeiouy])", re.IGNORECASE)
+_DRAWN_BREATH_RE = re.compile(r"(?<=[aeiouy])h{3,}\b", re.IGNORECASE)
+_JAMMED_DOTS_RE = re.compile(r"(?<=\w)(\.{2,}|…)(?=[A-Za-z])")
+
+
+def _is_stutter(fragment: str, word: str) -> bool:
+    fragment = fragment.lower()
+    return word.lower().startswith(fragment) and (len(fragment) == 1 or not _VOWELS & set(fragment))
+
+
+def _smooth_stutter(match: re.Match) -> str:
+    fragments, word = match.group(1).split("-")[:-1], match.group(2)
+    if not all(_is_stutter(f, word) for f in fragments):
+        return match.group(0)
+    return word[0].upper() + word[1:] if fragments[0][0].isupper() else word
+
+
+# Speaks stuttered words whole, which TTS stumbles on: "H-how" → "How", "w-w-what" → "what". A fragment only counts when
+# the word starts with it and it is one letter or has no vowels ("Wh-where"), so "T-shirt" and "re-read" stay. Drawn-out
+# sounds shrink to one letter where they open a syllable or trail a breath ("Pppuh..Puhhh" → "Puh.. Puh"); "Zzz",
+# "Brrr" and "Nooo" stay.
+def smooth_stutters(text: str) -> str:
+    text = _DRAWN_BREATH_RE.sub("h", _DRAWN_ONSET_RE.sub(r"\1", text))
+    return _STUTTER_RE.sub(_smooth_stutter, _JAMMED_DOTS_RE.sub(r"\1 ", text))
+
+
 _APPROX_TILDE_RE = re.compile(r"~\s*(?=\d)")
 _ENDING_TILDE_RE = re.compile(r"(?<=\w)~+(?=\s+[A-Z\"“]|\s*$)")
 _EMPHASIS_RE = re.compile(r"[~*]+")
@@ -165,7 +193,7 @@ def _voice_runs(
     for span in paragraph.spans:
         if span.action == "drop":
             continue
-        spoken = sentences(sound_tags(span.text) if span.kind == "dialogue" else span.text)
+        spoken = sentences(smooth_stutters(sound_tags(span.text)) if span.kind == "dialogue" else span.text)
         if not spoken:
             continue
         if span.tags:

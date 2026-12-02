@@ -1,7 +1,7 @@
 import pytest
 
 from story_speak.cast.attribution import describe_cast
-from story_speak.cast.cast_edits import add_character, fold_into_narrator, merge_into, parse_sampling, remove_character, update_speaker
+from story_speak.cast.cast_edits import add_character, copy_cast, fold_into_narrator, merge_into, parse_sampling, remove_character, update_speaker
 from story_speak.core.schema import AttributedParagraph, Cast, Character, Narrator, SamplingOverride
 from story_speak.cast.script_edits import rename_speaker
 
@@ -84,3 +84,31 @@ def test_a_bad_sampling_value_names_the_field_and_its_range():
         parse_sampling({"top_p": "1.5"})
     with pytest.raises(ValueError, match="top k must be a whole number"):
         parse_sampling({"top_k": "lots"})
+
+
+# Catches part two losing its own characters or its script's speaker names when part one's cast is copied over it:
+# matches keep part two's name and take part one's voice and settings, the rest of part one is added.
+def test_copying_a_cast_matches_by_any_name_keeps_unmatched_and_adds_the_rest():
+    part_one = CAST.model_copy(update={"characters": [
+        *CAST.characters,
+        Character(name="Mrs. Hudson", description="the landlady", voice="gravel", sampling=SamplingOverride(temperature=0.6)),
+    ]})
+    part_two = Cast.model_validate({
+        "voice_library": "../voices",
+        "narrator": {"names": ["Watson"], "description": ""},
+        "characters": [
+            {"name": "Adler", "aliases": ["Irene"], "description": "", "voice": None},
+            {"name": "Lestrade", "description": "the inspector", "voice": "soft"},
+        ],
+    })
+
+    cast = copy_cast(part_two, part_one, "../../voices")
+
+    assert cast.voice_library == "../../voices"
+    assert cast.narrator.voice == "warm-narrator" and cast.narrator.names == ["Watson"]
+    adler, lestrade, hudson = cast.characters
+    assert (adler.name, adler.aliases, adler.voice, adler.description) == ("Adler", ["Irene"], "bright-alto", "an old acquaintance")
+    assert lestrade.voice == "soft"
+    assert (hudson.name, hudson.voice, hudson.sampling.temperature) == ("Mrs. Hudson", "gravel", 0.6)
+    assert "Watson" not in [c.name for c in cast.characters]
+    assert copy_cast(None, part_one, "x").characters == part_one.characters

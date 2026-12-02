@@ -44,9 +44,11 @@
       {% for clip, label in samples %}<option value="{{ clip }}" {{ 'selected' if clip|string == sample }}>{{ label }}</option>{% endfor %}</select></label>
     {% set low = -draft.max_strength if draft.signed else 0 %}
     {{ strength_slider("strength", [low, [strength, draft.max_strength]|min]|max, low, draft.max_strength, live|safe) }}
-    <label class="inline" title="Ramp across the clip from the strength to this one, as a voice change's glide does over a line">
-      <input type="checkbox" name="glide" value="1" {{ 'checked' if glide }} {{ live|replace('input changed', 'change')|safe }}> glide to</label>
-    {{ strength_slider("strength_end", [low, [strength_end, draft.max_strength]|min]|max, low, draft.max_strength, live|safe, label="") }}
+    <span class="glide">
+      <label class="inline" title="Ramp across the clip from the strength to this one, as a voice change's glide does over a line">
+        <input type="checkbox" name="glide" value="1" {{ 'checked' if glide }} {{ live|replace('input changed', 'change')|safe }}> glide to</label>
+      {{ strength_slider("strength_end", [low, [strength_end, draft.max_strength]|min]|max, low, draft.max_strength, live|safe, label="") }}
+    </span>
     <button type="button" hx-post="/effects/preview" hx-target="#effect-preview" hx-swap="innerHTML" hx-sync="#effect-preview:replace"
             title="Plays the clip through the chain as it stands, saved or not; while it plays, the strength and settings change what you hear">Preview</button>
     <span id="effect-preview"></span>

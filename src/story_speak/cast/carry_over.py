@@ -66,13 +66,15 @@ def carry_over(previous: list[AttributedParagraph], segments: list[SegmentedPara
     exact, close = _matched([s for row in previous for s in row.spans], [s for p in segments for s in p.spans])
     speakers, kept = set(lookup.values()), {row.paragraph: row for row in previous}
     carried = Carried(rows=[])
-    for paragraph in segments:
+    for position, paragraph in enumerate(segments):
         if paragraph.paragraph not in todo:
             carried.rows.append(kept[paragraph.paragraph])
             continue
         labels = [label for label, s in zip(narration_only_labels(paragraph), paragraph.spans) if s.kind == "narration"]
+        before = segments[position - 1] if position else None
+        after = segments[position + 1] if position + 1 < len(segments) else None
         spans = []
-        for span, fresh in zip(paragraph.spans, apply_labels(paragraph, labels, lookup).spans):
+        for span, fresh in zip(paragraph.spans, apply_labels(paragraph, labels, lookup, before, after).spans):
             old = exact.get(span.id) or close.get(span.id)
             spans.append(_carried(old, span, span.id in exact, speakers) if old else fresh)
             carried.exact += span.id in exact

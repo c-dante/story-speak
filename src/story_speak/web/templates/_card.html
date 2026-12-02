@@ -1,1 +1,5 @@
-{% from "_macros.html" import speaker_card %}{{ speaker_card(name, card, note) }}
+{% from "_macros.html" import speaker_card, voice_options %}{{ speaker_card(name, card, note) }}
+{% for p in pickers|default([]) %}
+<select id="voice-{{ p.name|dom_id }}" hx-swap-oob="innerHTML">{{ voice_options(p.voices, p.voice, p.profiles, p.users) }}</select>
+{% if p.narrator %}<select id="dialogue-voice-{{ p.name|dom_id }}" hx-swap-oob="innerHTML">{{ voice_options([same_voice] + p.voices[1:], p.dialogue_voice, p.profiles, p.users) }}</select>{% endif %}
+{% endfor %}

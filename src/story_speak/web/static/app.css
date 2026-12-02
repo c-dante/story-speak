@@ -213,6 +213,8 @@ button.icon { padding: 1px 8px; background: none; }
 input.narrow { width: 5em; }
 label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
 label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.glide { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.glide:has(input[name=glide]:not(:checked)) .strength { display: none; }
 label input, label select { color: var(--text); font-size: 15px; }
 .grow { flex: 1; }
 

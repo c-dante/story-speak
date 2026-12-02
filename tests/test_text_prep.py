@@ -1,7 +1,7 @@
 from story_speak.core.schema import AttributedParagraph, TextPlan
 from story_speak.text.text_prep import (
     build_chunks, drop_spoken_symbols, expand_units, paragraphs_to_chunk, pluralize_number_words, rechunk,
-    repair_quote_punctuation, sound_tags,
+    repair_quote_punctuation, smooth_stutters, sound_tags,
 )
 
 PLAN = TextPlan(normalizer="nemo-en", max_chars=300, sentence_pause=0.4, paragraph_pause=0.9)
@@ -34,6 +34,25 @@ def test_sounds_written_into_dialogue_become_event_tags():
 
     assert {text: sound_tags(text) for text in cases} == cases
     assert (dialogue.text, narration.text) == ("[laugh] Okay.", "*laughs* she said.")
+
+
+# Catches a stutter reaching TTS, which stumbles on "H-how", or a hyphenated word that only looks like one losing its
+# first part; narration is left as written.
+def test_stuttered_words_in_dialogue_are_spoken_whole():
+    cases = {
+        "H-how did you": "How did you", "I-I don't know.": "I don't know.", "w-w-what is that?": "what is that?",
+        "Wh-where are we? Th-there.": "Where are we? There.", "Y-you came.": "You came.", "S-sorry!": "Sorry!",
+        "Put on a T-shirt and re-read the no-nonsense X-ray report.": "Put on a T-shirt and re-read the no-nonsense X-ray report.",
+        "An A-list e-mail about a U-turn.": "An A-list e-mail about a U-turn.",
+        "Pppuh..Puhhh": "Puh.. Puh", "Ssso cold. Ahhh!": "So cold. Ah!",
+        "Zzz. Brrr, hmmm. Nooo. Sheesh.": "Zzz. Brrr, hmmm. Nooo. Sheesh.",
+    }
+    paragraph = attributed(0, {"speaker": "Mara", "text": "N-no."}, {"speaker": "narrator", "text": "N-no, she said."})
+
+    [dialogue, narration] = build_chunks([paragraph], sentences, PLAN)
+
+    assert {text: smooth_stutters(text) for text in cases} == cases
+    assert (dialogue.text, narration.text) == ("No.", "N-no, she said.")
 
 
 # Catches NeMo reading tone and emphasis marks aloud ("Sure tilde", "asterisk really asterisk"), or an approximate

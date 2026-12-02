@@ -1,4 +1,5 @@
 import argparse
+import html
 import io
 import json
 import re
@@ -33,7 +34,7 @@ from story_speak.cast.reviews import CleanReview, NarratorReview, SpanReview
 from story_speak.text.segment import split_spans
 from story_speak.core.schema import (
     DELIVERIES, ENGINE_TEXT_PLANS, AttributedParagraph, Cast, Chapter, ChapterSuggestion, ChapterSuggestions, ChapterSummary, Chapters,
-    Chunk, ChunkPart, ChunkPlan, CleanedParagraph,
+    Character, Chunk, ChunkPart, ChunkPlan, CleanedParagraph,
     ChatterboxTurbo, Narrator, RenderOptions, RenderRecord, Scene, Segment, SegmentedParagraph, Span, Turn, VoiceChange, AUDIO, HEARD,
     ORIGINAL, STORY_AUDIO,
 )
@@ -99,6 +100,53 @@ def test_describe_queues_one_speaker_and_the_cards_wait_for_it(client, monkeypat
     monkeypatch.setattr(webapp.runner, "jobs", [])
     assert 'id="describing"' not in http.get("/story/alpha/cast-list").text
     assert "/run/describe" not in http.get("/story/alpha/run").text
+
+
+# Catches the other cards' voice pickers going stale when one speaker's voice changes, so a duplicate voice is missed,
+# or two speakers whose names slug alike ("Mr. Hale", "Mr Hale", or names with no Latin letters) sharing an id, so
+# every card's picker takes the same update.
+def test_choosing_a_voice_redraws_who_uses_it_in_every_other_cards_picker(client, tmp_path):
+    http, work = client
+    for voice in ("gravel", "soft"):
+        (tmp_path / "voices" / voice).mkdir()
+        (tmp_path / "voices" / voice / "default.wav").write_bytes(b"")
+    hales = [Character(name="Mr. Hale", voice="soft"), Character(name="Mr Hale"), Character(name="ホームズ", voice="soft"),
+             Character(name="ワトソン")]
+    Story(work / "alpha").write_cast(CAST.model_copy(update={"characters": [*CAST.characters, *hales]}))
+
+    page = http.post("/story/alpha/cast/Holmes", data={"voice": "gravel"}).text
+    pickers = {name: page.split(f'<select id="voice-{views.dom_id(name)}" hx-swap-oob="innerHTML">')[1].split("</select>")[0]
+               for name in ["narrator", "Mr. Hale", "Mr Hale", "ホームズ", "ワトソン"]}
+    chosen = {name: re.search(r'<option value="([^"]+)"\s*selected', picker).group(1) for name, picker in pickers.items()}
+
+    assert ">gravel [Holmes]</option>" in pickers["narrator"]
+    assert chosen == {"narrator": "built-in", "Mr. Hale": "soft", "Mr Hale": "built-in", "ホームズ": "soft", "ワトソン": "built-in"}
+    assert f'id="voice-{views.dom_id("Holmes")}" hx-swap-oob' not in page
+
+
+# Catches a speaker's clips playing dry when they have a base effect, the effect needing a model to hear, or the clip
+# route reaching a file outside the story's voice library.
+def test_a_speakers_clips_play_through_their_base_effect_without_a_model(client, tmp_path, monkeypatch):
+    http, work = client
+    monkeypatch.setattr(webapp.effects_views, "PREVIEW_DIR", tmp_path / "previews")
+    clip = tmp_path / "voices" / "gravel" / "default.wav"
+    clip.parent.mkdir()
+    sf.write(clip, np.sin(np.linspace(0, 400, 24000)) * 0.3, 24000)
+    holmes = CAST.characters[0].model_copy(update={"voice": "gravel", "base_effect": "telephone", "base_strength": 1})
+    Story(work / "alpha").write_cast(CAST.model_copy(update={"characters": [holmes]}))
+
+    page = http.get("/story/alpha/cast").text
+    src = html.unescape(re.search(r'src="(/story/alpha/clips/heard\?[^"]+)"', page).group(1))
+    heard = http.get(src)
+
+    assert "through telephone" in page and heard.status_code == 200 and heard.content[:4] == b"RIFF"
+    outside = {"clip": str(tmp_path / "elsewhere.wav"), "effect": "telephone", "strength": 1}
+    assert http.get("/story/alpha/clips/heard", params=outside).status_code == 422
+
+    narrator = CAST.narrator.model_copy(update={"voice": "gravel", "base_effect": "pitch", "base_strength": -1})
+    Story(work / "alpha").write_cast(CAST.model_copy(update={"narrator": narrator}))
+    page = http.get("/story/alpha/cast").text
+    assert "through pitch -1 · spoken lines" in page and "effect=pitch" in page
 
 
 # Catches the Cast tab crashing on a story with no cast yet (a fresh import), which it once did over the size effects.
