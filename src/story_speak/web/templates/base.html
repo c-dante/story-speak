@@ -21,8 +21,8 @@
     {% set for_story = "?story=" ~ name|urlencode if name else "" %}
     <nav class="global">
       {% for label, glyph, href, prefix in [
-        ("Pipeline", "pipeline", "/story/" ~ name|urlencode ~ "/" ~ (tab if tab in tabs else "script") if name else "/", "/story/"),
         ("Stories", "stories", "/stories", "/stories"),
+        ("Pipeline", "pipeline", "/story/" ~ name|urlencode ~ "/" ~ (tab if tab in tabs else "script") if name else "/", "/story/"),
         ("Voices", "voices", "/voices", "/voices"),
         ("Effects", "effects", "/effects", "/effects"),
         ("Services", "services", "/services" ~ for_story, "/services"),

@@ -72,6 +72,19 @@ def test_paragraphs_split_on_blank_lines_else_single_newlines():
     assert split_paragraphs("One.\nTwo.") == ["One.", "Two."]
 
 
+# Catches a story written one paragraph per line, with a single blank line under its title, becoming one paragraph too
+# large for the model's context.
+def test_a_lone_blank_line_does_not_make_blank_lines_the_separator():
+    lines = [
+        '"Who is it at this hour of the night, and what could they possibly want with us?" she asked, setting down her cup.',
+        "Holmes rose from his chair by the fire, crossed to the window and drew the curtain aside to look down at the street.",
+        '"A client, Watson, and a desperate one, unless I am very much mistaken about the state of that cab," he said quietly.',
+        "I opened the door to find a young woman in a grey travelling cloak, her face pale and her hands trembling on the rail.",
+    ]
+
+    assert split_paragraphs("The Client\n\n" + "\n".join(lines)) == ["The Client", *lines]
+
+
 HARD_WRAPPED = """\
      "Wedlock suits you," Holmes remarked when he saw me come into the
 room.

@@ -18,13 +18,14 @@ WRAP_MID_SENTENCE_SHARE = 0.1
 
 
 # Splits a document into paragraphs: a hard-wrapped one where a line that ends a sentence stops short of the wrap width or
-# the next line is indented, else on blank lines, else on single newlines. In a hard-wrapped document, a block with every
+# the next line is indented, else on blank lines when at least half the breaks are blank, else on single newlines. In a hard-wrapped document, a block with every
 # line indented past the margin is a set-off passage (a letter, a note, verse) and stays one paragraph.
 def split_paragraphs(raw: str) -> list[str]:
     lines = [line.rstrip() for line in raw.splitlines() if line.strip()]
     width = _wrap_width(lines)
     if width is None:
-        separator = _BLANK_LINE_RE if _BLANK_LINE_RE.search(raw) else _NEWLINE_RE
+        blank_lines = len(_BLANK_LINE_RE.findall(raw))
+        separator = _BLANK_LINE_RE if blank_lines and 2 * blank_lines >= len(lines) - 1 else _NEWLINE_RE
         return [" ".join(block.split()) for block in separator.split(raw) if block.strip()]
     margin = min(_indent(line) for line in lines)
     blocks = [[line for line in block.splitlines() if line.strip()] for block in _BLANK_LINE_RE.split(raw)]
