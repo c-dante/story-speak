@@ -13,7 +13,7 @@
     {% if not editing %}
     {% if row.problems %}
     <button class="small primary" hx-post="{{ card_url }}" hx-vals='{"choice": "a"}' hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML"
-            title="The cleaned text is fine: clear the flags">Accept</button>
+            title="{{ 'Use the model\'s rewrite shown here, and clear the flags' if row.rewrite else 'The cleaned text is fine: clear the flags' }}">Accept</button>
     <button class="small" hx-post="{{ card_url }}" hx-vals='{"choice": "o"}' hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML"
             title="Use the original text, with single-quoted dialogue made double, and clear the flags">Keep original</button>
     {% endif %}
@@ -22,12 +22,13 @@
     <button class="icon" title="Edit the cleaned text" hx-get="{{ card_url }}?edit=1" hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML">✎</button>
     {% endif %}
   </div>
+  {% if neighbours and neighbours[0] %}<p class="neighbour" title="Paragraph {{ row.paragraph - 1 }}, as cleaned">{{ neighbours[0] }}</p>{% endif %}
   <div class="pair">
     <p>{% for kind, text in sides[0] %}{% if kind == "removed" %}<del>{{ text }}</del>{% else %}{{ text }}{% endif %} {% endfor %}</p>
     {% if editing %}
     <form id="clean-edit-{{ row.paragraph }}" hx-post="{{ card_url }}" hx-target="#clean-{{ row.paragraph }}" hx-swap="outerHTML">
       <label>Cleaned text (a blank line splits it into paragraphs)
-        <textarea name="text" rows="6">{{ row.cleaned|join("\n\n") }}</textarea></label>
+        <textarea name="text" rows="6">{{ (row.rewrite or row.cleaned)|join("\n\n") }}</textarea></label>
       <div class="toolbar">
         <button class="primary small" name="choice" value="e">Save</button>
         <button class="small" hx-post="{{ card_url }}/again" title="Save your edit, then have the model clean it again from there; if the new version fails its checks, your edit stays">Save and clean again</button>
@@ -39,5 +40,7 @@
     <p>{% for kind, text in sides[1] %}{% if kind == "added" %}<ins>{{ text }}</ins>{% else %}{{ text }}{% endif %} {% endfor %}</p>
     {% endif %}
   </div>
+  {% if neighbours and neighbours[1] %}<p class="neighbour" title="Paragraph {{ row.paragraph + 1 }}, as cleaned">{{ neighbours[1] }}</p>{% endif %}
+  {% if row.rewrite %}<p class="muted">Shows the model's flagged rewrite; the script uses the original until you accept it.</p>{% endif %}
   {% if note %}<p>{{ note_line(note) }}</p>{% endif %}
 </section>

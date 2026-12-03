@@ -1,3 +1,5 @@
+import re
+
 from pydantic import ValidationError
 from story_speak.audio.effects import effect_named, load_library, strength_problem
 from story_speak.core.schema import NARRATOR, NO_EFFECT, UNKNOWN, Cast, Character, EffectLibrary, SamplingOverride
@@ -62,6 +64,15 @@ def update_speaker(
     return cast
 
 
+# A character's chosen color as #rrggbb, in place of the one their name picks.
+def set_color(cast: Cast, speaker: str, color: str) -> Cast:
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise ValueError(f"“{color}” isn't a color. Pick one from the swatch.")
+    cast = cast.model_copy(deep=True)
+    _character(cast, speaker).color = color.lower()
+    return cast
+
+
 # One speaker's description replaced, the narrator's included.
 def set_description(cast: Cast, speaker: str, description: str) -> Cast:
     cast = cast.model_copy(deep=True)
@@ -72,19 +83,41 @@ def set_description(cast: Cast, speaker: str, description: str) -> Cast:
     return cast
 
 
+# Who already goes by one of the names, leaving out one character whose own names don't count.
+def _name_owner(cast: Cast, names: list[str], ignoring: str = "") -> str | None:
+    taken = {NARRATOR: NARRATOR, UNKNOWN: UNKNOWN, **{n.lower(): NARRATOR for n in cast.narrator.names}}
+    for character in cast.characters:
+        if character.name != ignoring:
+            taken.update({n.lower(): character.name for n in [character.name, *character.aliases]})
+    return next((taken[n.lower()] for n in names if n.lower() in taken), None)
+
+
 # Adds a character the cast pass missed, refusing a name that already belongs to someone.
 def add_character(cast: Cast, name: str, aliases: str, description: str, voice: str | None) -> Cast:
     name = " ".join(name.split())
     if not name:
         raise ValueError("Type the character's name.")
-    taken = {NARRATOR: NARRATOR, UNKNOWN: UNKNOWN, **{n.lower(): NARRATOR for n in cast.narrator.names}}
-    for character in cast.characters:
-        taken.update({n.lower(): character.name for n in [character.name, *character.aliases]})
-    owner = next((taken[n.lower()] for n in [name, *_names(aliases)] if n.lower() in taken), None)
+    owner = _name_owner(cast, [name, *_names(aliases)])
     if owner:
         raise ValueError(f"{owner} already goes by one of those names. Add the name on {owner}'s card instead.")
     cast = cast.model_copy(deep=True)
     cast.characters.append(Character(name=name, aliases=_names(aliases, exclude=name), description=description.strip(), voice=voice))
+    return cast
+
+
+# Gives a character a new main name, which can be one of their aliases; everything else about them stays.
+def rename_character(cast: Cast, name: str, new_name: str) -> Cast:
+    new_name = " ".join(new_name.split())
+    if not new_name:
+        raise ValueError(f"Type {name}'s new name.")
+    if new_name == name:
+        raise ValueError(f"{name} already has that name. Type a different one.")
+    owner = _name_owner(cast, [new_name], ignoring=name)
+    if owner:
+        raise ValueError(f"{owner} already goes by {new_name}. Merge {name} into {owner} instead.")
+    cast = cast.model_copy(deep=True)
+    character = _character(cast, name)
+    character.name, character.aliases = new_name, _unique(character.aliases, exclude=new_name)
     return cast
 
 

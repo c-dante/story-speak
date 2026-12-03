@@ -7,7 +7,7 @@
     exclamation marks: keep "!" only where a line is really shouted, for authors who end most sentences with one</label>
 </form>
 <div id="clean-note" class="toast" aria-live="polite"></div>
-<div class="head chips-inline">
+<div class="head chips-inline" id="page-chips">
   {{ show_chip("flagged", "flagged", flagged, show, q, chapter, "Paragraphs whose rewrite clean flagged: accept it, keep the original or edit it") }}
 </div>
 {{ search_box(name, "clean", q, "Search the original or cleaned text", {'show': show, 'chapter': chapter}, chapters) }}
@@ -15,7 +15,7 @@
 {{ pager(page, q, {'show': show, 'chapter': chapter}) }}
 {% for row in page.items %}
 {% if row.paragraph in chapter_at and chapters|length > 1 %}{{ chapter_divider(name, chapter_at[row.paragraph]) }}{% endif %}
-{% with sides = diffs[loop.index0], editing = false, note = none %}{% include "_clean_card.html" %}{% endwith %}
+{% with sides = diffs[loop.index0], editing = false, note = none, neighbours = around.get(row.paragraph) %}{% include "_clean_card.html" %}{% endwith %}
 {% else %}{{ empty(q, "Nothing flagged." if show else "No clean output yet. Run the clean pass.") }}{% endfor %}
 {{ pager(page, q, {'show': show, 'chapter': chapter}, "bottom") }}
 </div>

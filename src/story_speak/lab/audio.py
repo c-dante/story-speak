@@ -7,7 +7,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 import soundfile as sf
-from story_speak.core.schema import LAB_SAMPLE_RATE, PEAKS_PER_SECOND, Cues, Eq, Segment
+from story_speak.core.schema import DEFAULT_HISS_DB, LAB_SAMPLE_RATE, PEAKS_PER_SECOND, Cues, Eq, Segment
 
 SPEECH_TOP_DB = 35
 PHRASE_GAP_SECONDS = 0.35
@@ -17,7 +17,6 @@ EDGE_SECONDS = 0.1
 FRAME, HOP = 2048, 512
 MIN_REFERENCE_SECONDS = 6.0
 JOIN_PAUSE_SECONDS = 0.25
-NOISE_FLOOR_DB = -62.0
 TRIM_TOP_DB = 40
 TRIM_PAD_SECONDS = 0.05
 FADE_SECONDS = 0.01
@@ -124,16 +123,18 @@ def analyse(audio: Path, source_id: str, on_region=lambda n, total: None) -> lis
 
 
 # Joins stretches of audio files (file, start, end) in order with a short pause between: a delivery's segments make its
-# bundle. A faint noise floor runs under all of it, since Turbo copies a reference's dead digital silence (a gated
-# recording's gaps) as a robotic wobble in the voice; with trim, each stretch's silences are tightened first, which
-# helps some recordings (long pauses and hard edits) and not others.
-def join(pieces: list[tuple[Path, float, float | None]], output: Path, trim: bool = False) -> Cues:
+# bundle. A faint noise floor at hiss_db (None for none) runs under all of it, since Turbo copies a reference's dead
+# digital silence (a gated recording's gaps) as a robotic wobble in the voice; with trim, each stretch's silences are
+# tightened first, which helps some recordings (long pauses and hard edits) and not others.
+def join(pieces: list[tuple[Path, float, float | None]], output: Path, trim: bool = False,
+         hiss_db: float | None = DEFAULT_HISS_DB) -> Cues:
     waves = [read(audio, start, end) for audio, start, end in pieces]
     sample_rate = waves[0][1]
     pause = np.zeros(int(JOIN_PAUSE_SECONDS * sample_rate), dtype=np.float32)
     tight = [tightened(wav, sample_rate) if trim else wav for wav, _ in waves]
     joined = np.concatenate([part for i, wav in enumerate(tight) for part in ([pause, wav] if i else [wav])])
-    joined = joined + noise_floor(len(joined))
+    if hiss_db is not None:
+        joined = joined + noise_floor(len(joined), hiss_db)
     output.parent.mkdir(parents=True, exist_ok=True)
     sf.write(output, joined, sample_rate)
     return cues(joined, sample_rate)
@@ -164,10 +165,10 @@ def faded(wav: np.ndarray, sample_rate: int) -> np.ndarray:
     return wav
 
 
-# Soft hiss at NOISE_FLOOR_DB, about a quiet room's tone; seeded, so the same segments always join to the same clip.
-def noise_floor(samples: int) -> np.ndarray:
+# Soft hiss at level_db, about a quiet room's tone at -62; seeded, so the same segments always join to the same clip.
+def noise_floor(samples: int, level_db: float) -> np.ndarray:
     noise = np.convolve(np.random.default_rng(0).standard_normal(samples), np.ones(8) / 8, mode="same")
-    return (noise / (np.sqrt(np.mean(noise ** 2)) + 1e-12) * 10 ** (NOISE_FLOOR_DB / 20)).astype(np.float32)
+    return (noise / (np.sqrt(np.mean(noise ** 2)) + 1e-12) * 10 ** (level_db / 20)).astype(np.float32)
 
 
 # The ffmpeg filter chain for an EQ: one filter per band that has gain.

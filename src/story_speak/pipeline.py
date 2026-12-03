@@ -204,6 +204,7 @@ def run_clean(args):
             print(f"  Paragraph {i}: the new version failed its checks ({'; '.join(problems)}); kept the text it started from")
             row = row.model_copy(update={"cleaned": done[i].cleaned, "problems": []})
         elif problems:
+            row = row.model_copy(update={"rewrite": cleaned})
             row = asker.ask(review.question(row), lambda answer: review.resolve(row, answer))
         story.save_cleaned(row)
         done[i] = row

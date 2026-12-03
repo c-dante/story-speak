@@ -1,3 +1,4 @@
+import colorsys
 import difflib
 import hashlib
 import random
@@ -15,7 +16,7 @@ from story_speak.text.chapters import ChapterRange, chapter_of, chapter_ranges, 
 from story_speak.core.util import format_numbers
 from story_speak.runtime.jobs import Job, JobRunner, remaining_seconds
 from story_speak.audio.effects import effect_named, heard_effect, load_library, strength_problem
-from story_speak.audio.voice_changes import chunk_effects, line_effects
+from story_speak.audio.voice_changes import chunk_effects, chunk_overlays, line_effects, line_overlays
 from story_speak.audio.render import assemble, heard, speak, chunk_states, format_chunk_numbers, parse_parts, part_name, respell
 from story_speak.cast.reviews import REVIEWS, StoryFiles
 from story_speak.core.schema import (
@@ -33,6 +34,7 @@ from story_speak.core.schema import (
     AttributedParagraph,
     AttributedSpan,
     Cast,
+    Character,
     Chunk,
     CleanedParagraph,
     EffectLibrary,
@@ -53,7 +55,6 @@ from story_speak.audio.voices import library_voices, resolve_voice, speaker_samp
 
 PAGE_SIZE = 40
 SAMPLE_TARGET_CHARS = 100
-SPEAKER_HUES = [210, 330, 140, 35, 265, 180, 0, 90]
 BANNER_LINGER_SECONDS = 600
 LIVE_TAIL_SECONDS = 6
 BUILT_IN = "built-in"
@@ -156,12 +157,23 @@ def narrator_name(cast: Cast | None) -> str:
 
 
 # A speaker's color: narration sits grey in the background, and the narrator's spoken lines take the text color.
-def speaker_color(speaker: str, speakers: list[str], kind: SpanKind = "dialogue") -> str:
+def speaker_color(speaker: str, speakers: list[str], kind: SpanKind = "dialogue", chosen: dict[str, str] | None = None) -> str:
     if speaker == NARRATOR:
         return "var(--muted)" if kind == "narration" else "var(--text)"
     if speaker == UNKNOWN or speaker not in speakers:
         return "#dc2626"
-    return f"hsl({SPEAKER_HUES[speakers.index(speaker) % len(SPEAKER_HUES)]}, 65%, 50%)"
+    return (chosen or {}).get(speaker) or name_color(speaker)
+
+
+# The color a name picks for itself, the same whoever else is in the cast; hues near the unknown speaker's red are skipped.
+def name_color(speaker: str) -> str:
+    hue = 20 + int(hashlib.sha1(speaker.encode()).hexdigest()[:8], 16) % 320
+    red, green, blue = colorsys.hls_to_rgb(hue / 360, 0.5, 0.65)
+    return "#" + "".join(f"{round(c * 255):02x}" for c in (red, green, blue))
+
+
+def chosen_colors(cast: Cast | None) -> dict[str, str]:
+    return {c.name: c.color for c in cast.characters if c.color} if cast else {}
 
 
 def matches(query: str, *texts: str) -> bool:
@@ -210,6 +222,11 @@ def inline_diff(before: str, after: str) -> list[tuple[str, str]]:
     return runs
 
 
+# A cleaned paragraph's diff against its original: the flagged rewrite waiting for review, else the text in use.
+def clean_sides(row: CleanedParagraph) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    return word_diff(row.original, " ".join(row.rewrite or row.cleaned))
+
+
 # The same diff as each side's own runs: the before side without what was added, the after side without what was removed.
 def word_diff(before: str, after: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     runs = inline_diff(before, after)
@@ -218,6 +235,12 @@ def word_diff(before: str, after: str) -> tuple[list[tuple[str, str]], list[tupl
 
 def clean_rows(story: Story, query: str) -> list[CleanedParagraph]:
     return [r for r in story.cleaned() if matches(query, r.original, *r.cleaned)]
+
+
+# The cleaned text just before and after each of these paragraphs, for reviewing a flagged one in its place.
+def clean_neighbours(story: Story, paragraphs: list[int]) -> dict[int, tuple[str, str]]:
+    text = {r.paragraph: " ".join(r.cleaned) for r in story.cleaned()}
+    return {p: (text.get(p - 1, ""), text.get(p + 1, "")) for p in paragraphs}
 
 
 def segment_rows(story: Story, query: str, only: set[int] | None = None) -> list[SegmentedParagraph]:
@@ -352,7 +375,8 @@ def script_line_marks(story: Story) -> dict:
     for change in story.voice_changes():
         changes_at.setdefault(change.span_id, []).append(change)
     library = load_library()
-    return {"line_effect": line_effects(story, library), "changes_at": changes_at, "line_choices": speaker_choices(story),
+    return {"line_effect": line_effects(story, library), "line_overlay": line_overlays(story, library),
+            "changes_at": changes_at, "line_choices": speaker_choices(story),
             "effects": library.effects, "narrator_name": narrator_name(cast_of(story))}
 
 
@@ -460,15 +484,15 @@ def chunk_page(runner: JobRunner, story: Story, query: str, page, at: int | None
     if at is not None:
         page = page_holding([chunks[i].paragraph for i in indexed], at)
     shown = paginate(indexed, page)
-    effects, denoise = chunk_effects(story, chunks), story.render_options().denoise
+    effects, overlays, denoise = chunk_effects(story, chunks), chunk_overlays(story, chunks), story.render_options().denoise
     rows = [
         {"index": i, "number": i + 1, "chunk": chunks[i],
          "state": "rendering" if i == rendering else "queued" if i + 1 in waiting else states[i][0], "job": waiting.get(i + 1),
-         "path": path, "details": render_details(story, path), "effect": effect,
+         "path": path, "details": render_details(story, path), "effect": effect, "overlay": overlay,
          "length": length_problem(chunks[i], path) if states[i][0] == "broken" and path else "",
-         "heard": treated(path, effect, denoise, story.path(HEARD)) if path and path.exists() else path}
+         "heard": treated(path, effect, denoise, story.path(HEARD), overlay) if path and path.exists() else path}
         for i in shown.items
-        for path, effect in [(states[i][1], effects[i])]
+        for path, effect, overlay in [(states[i][1], effects[i], overlays[i])]
     ]
     counts = Counter(state for state, _ in states)
     stale = {i for i, (s, _) in enumerate(states) if s != "current"}
@@ -651,7 +675,9 @@ def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], wh
         "dialogue_voice": speaking_voice or SAME_VOICE,
         "names": ", ".join(names), "description": entry.description, "base_effect": entry.base_effect,
         "base_strength": entry.base_strength, "effects": effects.effects,
-        "color": speaker_color(speaker, speakers_of(cast), usual_kind(speaker)),
+        "color": speaker_color(speaker, speakers_of(cast), usual_kind(speaker), chosen_colors(cast)),
+        "chosen_color": entry.color if isinstance(entry, Character) else None,
+        "name_color": None if narrator else name_color(speaker),
         "voices": voices, "profiles": profiles,
         "voice_users": voice_users(cast, speaker),
         "clips": sorted(folder.glob("*.wav")) if folder and folder.is_dir() else [], "folder": folder,
@@ -725,7 +751,7 @@ def paragraph_layers(story: Story, original: int) -> dict:
     attributed = {r.paragraph: r for r in story.attributed()}
     chunks = [{"number": i + 1, "chunk": c} for i, c in enumerate(chunks_of(story)) if c.paragraph in mine]
     return {
-        "row": row, "sides": word_diff(row.original, " ".join(row.cleaned)), "original_number": original,
+        "row": row, "sides": clean_sides(row), "original_number": original,
         "previous": numbers[position - 1] if position else None, "next": numbers[position + 1] if position + 1 < len(numbers) else None,
         "count": len(numbers), "segmented": segmented,
         "segment_rows": [r for r in story.segments() if r.paragraph in mine],

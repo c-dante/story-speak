@@ -11,6 +11,8 @@
   <form id="import" method="post" action="/stories" enctype="multipart/form-data">
     <label>Story text file <input type="file" name="file" accept=".txt,text/plain" required></label>
     <label>Name (defaults to the file name) <input name="name"></label>
+    <label title="Repairs text that was saved in the wrong encoding, like Ã¢â‚¬Â¦ for …, and curly quotes shown as â€œ. Runs once, before original.txt is written.">
+      <input type="checkbox" name="fix_encoding" value="true" checked> Fix garbled characters (mojibake)</label>
     <button class="primary">Import</button>
   </form>
   <form method="dialog" id="new-story-close"><button>Cancel</button></form>

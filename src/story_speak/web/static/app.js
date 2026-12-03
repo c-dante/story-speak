@@ -395,12 +395,15 @@ function refreshStoryView() {
   htmx.ajax("GET", location.href, { target: "#story-view", select: "#story-view", swap: "morph:outerHTML" });
 }
 
-// The status chips count flags, lines to review and open questions, so any change made on a story page (a POST that
-// succeeded: an answer, an accept, a line edit) redraws them.
+// The status chips and a tab's own chips (flagged, to review) count flags, lines to review and open questions, so any
+// change made on a story page (a POST that succeeded: an answer, an accept, a line edit) redraws them.
 document.addEventListener("htmx:afterRequest", (event) => {
   const { requestConfig, successful } = event.detail;
-  if (!successful || requestConfig.verb === "get" || !story || !document.getElementById("status-chips")) return;
-  htmx.ajax("GET", `/chips/${encodeURIComponent(story)}`, { target: "#status-chips", swap: "morph:outerHTML" });
+  if (!successful || requestConfig.verb === "get" || !story) return;
+  if (document.getElementById("status-chips"))
+    htmx.ajax("GET", `/chips/${encodeURIComponent(story)}`, { target: "#status-chips", swap: "morph:outerHTML" });
+  if (document.getElementById("page-chips"))
+    htmx.ajax("GET", location.href, { target: "#page-chips", select: "#page-chips", swap: "morph:outerHTML" });
 });
 
 // On the paragraph page every layer shows the same paragraph, so a save on one layer redraws the others from the files.

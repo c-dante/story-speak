@@ -93,7 +93,7 @@ class CleanReview:
     rerun_from = "segment"
 
     def question(self, row: CleanedParagraph) -> CleanQuestion:
-        cleaned = "\n\n".join(row.cleaned)
+        cleaned = "\n\n".join(row.rewrite or row.cleaned)
         return CleanQuestion(
             id=f"clean:{row.paragraph}",
             title=f"Paragraph {row.paragraph}: {'; '.join(row.problems)}",
@@ -116,12 +116,15 @@ class CleanReview:
             if not edited:
                 raise ValueError("The edited text is empty. Write the paragraph or choose another option.")
             return row.model_copy(update={"cleaned": edited})
-        return row
+        return row.model_copy(update={"cleaned": row.rewrite or row.cleaned})
 
-    # An answer settles the flags that raised the question, so they don't stay on the paragraph.
+    # An answer settles the flags that raised the question, and the rewrite they were about, so neither stays on the paragraph.
+    def settle(self, row: CleanedParagraph, answer: Answer) -> CleanedParagraph:
+        return self.resolve(row, answer).model_copy(update={"problems": [], "rewrite": []})
+
     def apply_to_files(self, story: Story, question: CleanQuestion, answer: Answer):
         row = next(r for r in story.cleaned() if r.paragraph == question.data.paragraph)
-        story.save_cleaned(self.resolve(row, answer).model_copy(update={"problems": []}))
+        story.save_cleaned(self.settle(row, answer))
         story.write_cleaned_text()
 
     def current(self, files: StoryFiles, question: CleanQuestion) -> CleanQuestion | None:
@@ -324,7 +327,7 @@ def edit_cleaned(story: Story, paragraph: int, answer: Answer) -> CleanedParagra
     row = next((r for r in story.cleaned() if r.paragraph == paragraph), None)
     if row is None:
         raise ValueError(f"No cleaned paragraph {paragraph}. Run clean first.")
-    edited = CleanReview().resolve(row, answer).model_copy(update={"problems": []})
+    edited = CleanReview().settle(row, answer)
     story.save_cleaned(edited)
     story.write_cleaned_text()
     for question in story.open_questions("clean"):

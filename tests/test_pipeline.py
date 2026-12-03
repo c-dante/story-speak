@@ -3,8 +3,9 @@ from argparse import Namespace
 from story_speak import pipeline
 import pytest
 from story_speak.text.cleanup import TONE_EXCLAMATIONS_RULE
-from story_speak.core.schema import Cast, CleanOptions, Narrator, SegmentedParagraph, Span
+from story_speak.core.schema import Answer, Cast, CleanOptions, Narrator, SegmentedParagraph, Span
 from story_speak.core.store import Story
+from story_speak.cast.reviews import edit_cleaned
 
 
 class FakeCleaner:
@@ -48,6 +49,24 @@ def test_one_paragraph_cleans_again_from_the_original_or_from_its_edited_text(tm
     assert (after_reclean.original, after_reclean.cleaned) == ("teh dog ran.", ["the dog ran far away from the yard."])
     assert story.cleaned()[1].cleaned == ["teh dog ran far away from teh big yard."] and story.open_questions() == []
     assert story.cleaned()[0].cleaned == ["the cat sat."]
+
+
+# Catches a flagged rewrite being thrown away when the run keeps the original, which left the card comparing the
+# original with itself and Accept accepting the original.
+def test_a_flagged_rewrite_waits_beside_the_original_until_accepted(tmp_path, monkeypatch):
+    cleaner = FakeCleaner()
+    cleaner.cut = True
+    monkeypatch.setattr(pipeline, "client_from", lambda args: cleaner)
+    story_file, work = tmp_path / "story.txt", tmp_path / "work"
+    story_file.write_text("teh cat sat on the mat in teh hall.\n")
+    clean(story_file, work)
+    story = Story(work)
+    flagged = story.cleaned()[0]
+
+    edit_cleaned(story, 0, Answer(choice="a"))
+
+    assert (flagged.cleaned, flagged.rewrite) == (["teh cat sat on the mat in teh hall."], ["the cat"]) and flagged.problems
+    assert (story.cleaned()[0].cleaned, story.cleaned()[0].rewrite, story.cleaned()[0].problems) == (["the cat"], [], [])
 
 
 # Catches a resume that re-cleans everything, or one that leaves cleaned.txt and segments out of step with an edit.

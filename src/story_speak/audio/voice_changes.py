@@ -1,5 +1,7 @@
 from story_speak.audio.effects import effect_named, heard_effect, load_library, strength_problem
-from story_speak.core.schema import CAST, GLIDES, NARRATOR, NO_EFFECT, Chunk, EffectLibrary, Glide, HeardEffect, VoiceChange
+from story_speak.core.schema import (
+    CAST, GLIDES, NARRATOR, NO_EFFECT, Chunk, EffectLibrary, Glide, HeardEffect, LineOverlay, VoiceChange,
+)
 from story_speak.core.store import Story
 
 
@@ -119,6 +121,42 @@ def line_effects(story: Story, library: EffectLibrary | None = None) -> dict[str
     return {span.id: effect for span, effect in zip(spans, projected) if effect}
 
 
+# Each spoken line's overlay as heard, by span id; overlays on narration, on lines gone from the script, or whose effect
+# is gone from the library are left out.
+def line_overlays(story: Story, library: EffectLibrary | None = None) -> dict[str, HeardEffect]:
+    library = library or load_library()
+    spoken = {span.id for row in story.attributed() for span in row.spans if span.kind == "dialogue"}
+    heard = {o.span_id: heard_effect(library, o.effect, o.strength) for o in story.line_overlays() if o.span_id in spoken}
+    return {span_id: effect for span_id, effect in heard.items() if effect}
+
+
+# The overlay each chunk is heard with: the first one on a line it speaks.
+def chunk_overlays(story: Story, chunks: list[Chunk], library: EffectLibrary | None = None) -> list[HeardEffect | None]:
+    overlays = line_overlays(story, library)
+    return [next((overlays[p.span_id] for p in chunk.parts if p.span_id in overlays), None) for chunk in chunks]
+
+
+# Lays effect at strength over the spoken line span_id alone, replacing any overlay it had.
+def set_line_overlay(story: Story, span_id: str, effect: str, strength: float, library: EffectLibrary | None = None) -> LineOverlay:
+    if not effect:
+        raise ValueError("Pick an effect to lay over the line, or remove its overlay with ×.")
+    problem = change_problem(library or load_library(), effect, strength)
+    if problem:
+        raise ValueError(problem)
+    row = next((row for row in story.attributed() if any(s.id == span_id for s in row.spans)), None)
+    if row is None:
+        raise ValueError(f"No line {span_id} in the script. Refresh the Script tab and pick the line again.")
+    if next(s for s in row.spans if s.id == span_id).kind != "dialogue":
+        raise ValueError("Overlays go on spoken lines; narration is always heard as rendered.")
+    overlay = LineOverlay(paragraph=row.paragraph, span_id=span_id, effect=effect, strength=strength)
+    story.write_line_overlays([*(o for o in story.line_overlays() if o.span_id != span_id), overlay])
+    return overlay
+
+
+def remove_line_overlay(story: Story, span_id: str):
+    story.write_line_overlays([o for o in story.line_overlays() if o.span_id != span_id])
+
+
 # The problem with hearing a speaker through effect at strength, or "" when it's usable; no effect is always usable.
 def change_problem(library: EffectLibrary, effect: str, strength: float) -> str:
     if effect == NO_EFFECT:
@@ -156,3 +194,10 @@ def remove_voice_change(story: Story, span_id: str, speaker: str) -> bool:
     kept = [c for c in changes if (c.span_id, c.speaker) != (span_id, speaker)]
     story.write_voice_changes(kept)
     return len(kept) < len(changes)
+
+
+# Moves a renamed speaker's voice changes to their new name.
+def rename_voice_changes(story: Story, old: str, new: str):
+    changes = story.voice_changes()
+    if any(c.speaker == old for c in changes):
+        story.write_voice_changes([c.model_copy(update={"speaker": new}) if c.speaker == old else c for c in changes])

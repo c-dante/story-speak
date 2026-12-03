@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypeVar, cast
 
+import ftfy
 from pydantic import BaseModel, ValidationError
 from story_speak.core.record_db import RecordDb, RowKey
 from story_speak.core.schema import (
@@ -72,6 +73,7 @@ from story_speak.core.schema import (
     SegmentEdit,
     SegmentedParagraph,
     VOICE_CHANGES,
+    LineOverlay,
     VoiceChange,
     VoiceChanges,
 )
@@ -123,7 +125,7 @@ ROW_KEYS: dict[str, RowKey] = {
 
 
 # Creates a story's work folder from its raw text, which becomes original.txt for clean to read; never replaces a story.
-def import_story(work_root: Path, name: str, text: str) -> "Story":
+def import_story(work_root: Path, name: str, text: str, fix_encoding: bool = False) -> "Story":
     if not re.search(r"[A-Za-z0-9]", name):
         raise ValueError("Give the story a name with at least one letter or digit.")
     if not text.strip():
@@ -132,7 +134,7 @@ def import_story(work_root: Path, name: str, text: str) -> "Story":
     if story.work.exists():
         raise ValueError(f"A story named {story.name} already exists. Pick another name.")
     story.work.mkdir(parents=True)
-    story.write_original(text)
+    story.write_original(ftfy.fix_text(text, uncurl_quotes=False) if fix_encoding else text)
     return story
 
 
@@ -519,12 +521,22 @@ class Story(RecordFolder):
     def write_pronunciations(self, pronunciations: Pronunciations):
         self._put(PRONUNCIATIONS, pronunciations)
 
+    def _voice_changes_file(self) -> VoiceChanges:
+        return self._optional(VoiceChanges, VOICE_CHANGES) or VoiceChanges()
+
     def voice_changes(self) -> list[VoiceChange]:
-        return (self._optional(VoiceChanges, VOICE_CHANGES) or VoiceChanges()).changes
+        return self._voice_changes_file().changes
 
     def write_voice_changes(self, changes: list[VoiceChange]):
         ordered = sorted(changes, key=lambda c: (c.paragraph, c.span_id, c.speaker))
-        self._put(VOICE_CHANGES, VoiceChanges(changes=ordered))
+        self._put(VOICE_CHANGES, self._voice_changes_file().model_copy(update={"changes": ordered}))
+
+    def line_overlays(self) -> list[LineOverlay]:
+        return self._voice_changes_file().overlays
+
+    def write_line_overlays(self, overlays: list[LineOverlay]):
+        ordered = sorted(overlays, key=lambda o: (o.paragraph, o.span_id))
+        self._put(VOICE_CHANGES, self._voice_changes_file().model_copy(update={"overlays": ordered}))
 
     # The story's chapters; a story without chapters is one chapter.
     def chapters(self) -> Chapters:

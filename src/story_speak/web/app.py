@@ -4,6 +4,7 @@ import time
 from dataclasses import replace
 from html import escape
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -21,7 +22,10 @@ from story_speak.text.chapters import (
     ChapterRange, add_suggested, edit_summary, merge_with_previous, rename_chapter, start_chapter, suggest_chapters,
     use_suggestions,
 )
-from story_speak.cast.cast_edits import add_character, copy_cast, fold_into_narrator, merge_into, parse_sampling, remove_character, update_speaker
+from story_speak.cast.cast_edits import (
+    add_character, copy_cast, fold_into_narrator, merge_into, parse_sampling, remove_character, rename_character, set_color,
+    update_speaker,
+)
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -37,7 +41,9 @@ from story_speak.audio.render import (
 from story_speak.audio.effects import (
     TRANSFORMS, delete_effect, effect_named, effects_path, load_library, save_effect, save_library,
 )
-from story_speak.audio.voice_changes import remove_voice_change, set_voice_change
+from story_speak.audio.voice_changes import (
+    remove_line_overlay, remove_voice_change, rename_voice_changes, set_line_overlay, set_voice_change,
+)
 from story_speak.core.profiler import SLOW_REQUEST_SECONDS, slug as profiler_slug
 from story_speak.cast.reviews import REVIEWS, StoryFiles, answer_question, edit_cleaned, settle_questions
 from story_speak.core.schema import (
@@ -53,7 +59,7 @@ from story_speak.core.settings import SETTINGS_PATH, save_settings, settings_fro
 from story_speak.cast.speakers import SPEAKER_CONFIDENCE
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from story_speak.lab.jobs import in_progress, submit_prepare, submit_speak, submit_transcribe, submit_transcribe_clip
-from story_speak.core.store import Branch, RecordFolder, Story, StoryError, VoiceLab, import_story, slug
+from story_speak.core.store import Branch, RecordFolder, Story, StoryError, VoiceLab, import_story, slug, story_named
 from story_speak.runtime.story_jobs import cleaning, queued_targets, submit_passes
 from story_speak.audio.voices import library_voices, voice_library, voice_named_for
 
@@ -137,9 +143,26 @@ def branch_header(name: str | None) -> dict | None:
             "follows": follows.title if follows else f"¶ {info.after.chapter_end - 1}"}
 
 
+page_colors: ContextVar[dict[str, str]] = ContextVar("page_colors", default={})
+
+
+# A speaker's color on the page being rendered, taking the colors its story's cast chose.
+def speaker_color(speaker: str, speakers: list[str], kind: SpanKind = "dialogue") -> str:
+    return views.speaker_color(speaker, speakers, kind, page_colors.get())
+
+
+def story_colors(name: str | None) -> dict[str, str]:
+    if not name:
+        return {}
+    try:
+        return views.chosen_colors(views.cast_of(story_named(root(), name)))
+    except StoryError:
+        return {}
+
+
 templates.env.globals.update(
     story_picker=lambda: views.story_picker(root()), branch_header=branch_header, duration=views.duration,
-    media_url=media_url, static_url=static_url, preview_lines=lab_views.PREVIEW_LINES, speaker_color=views.speaker_color, deliveries=DELIVERIES, event_tags=EVENT_TAGS, glides=GLIDES, tabs=views.TABS,
+    media_url=media_url, static_url=static_url, preview_lines=lab_views.PREVIEW_LINES, speaker_color=speaker_color, deliveries=DELIVERIES, event_tags=EVENT_TAGS, glides=GLIDES, tabs=views.TABS,
     passes=PASS_NAMES, fresh_passes=FRESH_PASSES, tab_passes=TAB_PASSES, confidence_threshold=SPEAKER_CONFIDENCE,
     built_in=views.BUILT_IN, same_voice=views.SAME_VOICE, narrator=NARRATOR, unknown=UNKNOWN, max_pause=MAX_PAUSE_SECONDS,
 )
@@ -150,6 +173,7 @@ templates.env.filters["filesize"] = storage.format_bytes
 
 
 def render_page(request: Request, template: str, **context) -> HTMLResponse:
+    page_colors.set(story_colors(context.get("name")))
     return templates.TemplateResponse(request, template, context)
 
 
@@ -402,7 +426,8 @@ def story_tab(request: Request, name: str, tab: str, q: str = "", page: str = "1
         rows = [r for r in views.clean_rows(story, q) if not within or r.paragraph in within.originals]
         flagged = sum(1 for r in rows if r.problems)
         shown = paged([r for r in rows if r.problems] if show else rows)
-        context.update(page=shown, diffs=[views.word_diff(r.original, " ".join(r.cleaned)) for r in shown.items],
+        around = views.clean_neighbours(story, [r.paragraph for r in shown.items]) if show else {}
+        context.update(page=shown, diffs=[views.clean_sides(r) for r in shown.items], around=around,
                        chapter_at=views.chapter_starts(story), show=show, flagged=flagged,
                        tone_exclamations=story.clean_options().tone_exclamations, cleaning=cleaning(runner, story.name))
     elif tab == "segments":
@@ -506,6 +531,17 @@ def save_speaker(
     return render_page(request, "_card.html", name=name, card=card, note=note, pickers=views.voice_pickers(story, cast, speaker))
 
 
+# Sets the color a character shows in on every page, then reloads the page.
+@app.post("/story/{name}/cast/{speaker}/color", response_class=HTMLResponse)
+def save_speaker_color(name: str, speaker: str, color: str = Form("")):
+    story = open_story(name)
+    try:
+        story.write_cast(set_color(story.cast(), speaker, color))
+    except ValueError as e:
+        return note_html("error", str(e))
+    return HTMLResponse("", headers={"HX-Refresh": "true"})
+
+
 # A clip from the story's voice library through an effect, as a speaker's base effect makes it sound; ffmpeg only, no model.
 @app.get("/story/{name}/clips/heard")
 def voice_clip_heard(name: str, clip: str, effect: str, strength: float):
@@ -594,6 +630,20 @@ def merge_speaker(request: Request, name: str, speaker: str, into: str = Form(""
         return change_cast(request, name, speaker, lambda cast: fold_into_narrator(cast, speaker), NARRATOR,
                            f"{speaker} is the narrator now.")
     return change_cast(request, name, speaker, lambda cast: merge_into(cast, speaker, into), into, f"Merged {speaker} into {into}.")
+
+
+# A new main name for a character, taking their script lines and voice changes with them.
+@app.post("/story/{name}/cast/{speaker}/rename", response_class=HTMLResponse)
+def rename_speaker(request: Request, name: str, speaker: str, new_name: str = Form("")):
+    story = open_story(name)
+    new_name = " ".join(new_name.split())
+
+    def rename(cast: Cast) -> Cast:
+        renamed = rename_character(cast, speaker, new_name)
+        rename_voice_changes(story, speaker, new_name)
+        return renamed
+
+    return change_cast(request, name, speaker, rename, new_name, f"Renamed {speaker} to {new_name}.")
 
 
 @app.post("/story/{name}/cast/{speaker}/delete", response_class=HTMLResponse)
@@ -721,8 +771,8 @@ def clean_card_page(request: Request, story: Story, name: str, paragraph: int, n
     row = next((r for r in story.cleaned() if r.paragraph == paragraph), None)
     if row is None:
         raise HTTPException(404, f"No cleaned paragraph {paragraph} in {name}. Run clean first.")
-    sides = views.word_diff(row.original, " ".join(row.cleaned))
-    return render_page(request, "_clean_card.html", name=name, row=row, sides=sides, note=note, editing=editing,
+    neighbours = views.clean_neighbours(story, [paragraph])[paragraph] if row.problems else None
+    return render_page(request, "_clean_card.html", name=name, row=row, sides=views.clean_sides(row), neighbours=neighbours, note=note, editing=editing,
                        cleaning=cleaning(runner, story.name), **story.paragraph_map())
 
 
@@ -1073,6 +1123,22 @@ def save_voice_change(name: str, span_id: str, speaker: str = Form(...), effect:
     return response
 
 
+# Lays an effect over one spoken line, on top of its speaker's voice effect, or removes it; the page reloads to show it.
+@app.post("/story/{name}/script/{span_id}/overlay", response_class=HTMLResponse)
+def save_line_overlay(name: str, span_id: str, effect: str = Form(""), strength: float = Form(1), remove: str | None = Form(None)):
+    story = open_story(name)
+    try:
+        if remove is not None:
+            remove_line_overlay(story, span_id)
+        else:
+            set_line_overlay(story, span_id, effect, strength)
+    except ValueError as e:
+        return HTMLResponse(f'<span class="note error">{e}</span>')
+    response = HTMLResponse("")
+    response.headers["HX-Refresh"] = "true"
+    return response
+
+
 # Stitches ranges of rendered chunks into their own mp3s, one per ;-separated group; no model needed.
 @app.post("/story/{name}/output/parts", response_class=HTMLResponse)
 def stitch(request: Request, name: str, ranges: str = Form("")):
@@ -1323,10 +1389,11 @@ def stories_page(request: Request, error: str = ""):
 
 # Copies an uploaded story file into a new work folder as its original.txt, then opens the story's Run tab.
 @app.post("/stories", response_class=HTMLResponse)
-async def import_upload(request: Request, file: UploadFile = File(...), name: str = Form("")):
+async def import_upload(request: Request, file: UploadFile = File(...), name: str = Form(""),
+                        fix_encoding: bool = Form(False)):
     try:
         text = (await file.read()).decode("utf-8-sig")
-        story = import_story(root(), name.strip() or Path(file.filename or "").stem, text)
+        story = import_story(root(), name.strip() or Path(file.filename or "").stem, text, fix_encoding)
     except UnicodeDecodeError:
         error = f"{file.filename} isn't UTF-8 text. Save it as UTF-8 (plain .txt) and import it again."
     except ValueError as e:
@@ -1888,6 +1955,18 @@ def lab_delivery_trim(request: Request, voice: str, delivery: str, trim: bool = 
     lab = open_lab(voice)
     lab_views.set_trim(lab, open_delivery(delivery), trim)
     return deliveries_section(request, lab)
+
+
+# Sets the level of the hiss laid under a delivery's joined clip; blank turns it off.
+@app.post("/voices/{voice}/deliveries/{delivery}/hiss", response_class=HTMLResponse)
+def lab_delivery_hiss(request: Request, voice: str, delivery: str, hiss_db: str = Form("")):
+    lab = open_lab(voice)
+    note = None
+    try:
+        lab_views.set_hiss(lab, open_delivery(delivery), hiss_db)
+    except ValueError as e:
+        note = ("error", str(e))
+    return deliveries_section(request, lab, note)
 
 
 # Speaks a line from every trim × EQ combination of a delivery's segments, to compare them side by side.

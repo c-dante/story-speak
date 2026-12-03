@@ -31,6 +31,7 @@
     <div class="who"><b style="color: {{ speaker_color(row.chunk.speaker, speakers, row.chunk.kind) }}">{{ speaker_label(row.chunk.speaker, narrator_name) if row.chunk.kind == "dialogue" else row.chunk.speaker }}</b>
       <span class="delivery" title="delivery">{{ row.chunk.delivery }}{{ " · narrating" if row.chunk.kind == "narration" and row.chunk.speaker == narrator }}{{ " · speaking" if row.chunk.kind == "dialogue" and row.chunk.speaker == narrator and narrator_name == narrator }}</span>
       {% if row.effect %}<span class="delivery" title="the voice effect from the script's voice changes, applied after rendering; the player plays it with the effect">♪ {{ effect_text(row.effect.effect.name, row.effect.strength, row.effect.strength_end) }}</span>{% endif %}
+      {% if row.overlay %}<span class="delivery" title="the overlay on this line, laid after its voice effect; the player plays it with the overlay">+ {{ effect_text(row.overlay.effect.name, row.overlay.strength) }}</span>{% endif %}
       <a class="paragraph-link" href="/story/{{ name|urlencode }}/script?at={{ row.chunk.paragraph }}" title="Open paragraph {{ row.chunk.paragraph }} on the Script tab">¶ {{ row.chunk.paragraph }}</a>{{ jump_links(name, "chunks", row.chunk.paragraph, clean_of.get(row.chunk.paragraph), ["script"]) }}</div>
     <div class="text">
       {% if row.chunk.paragraph in chunking %}<span class="badge rendering" title="a chunk job will split this paragraph's script again">re-chunking…</span>{% endif %}

@@ -180,9 +180,10 @@ def scaled(step: EffectStep, strength: float) -> dict[str, float]:
 
 
 # The ffmpeg chain an effect makes at a strength, steps in order and a limiter last so boosts and echoes can't clip;
-# empty when nothing in it does anything at that strength.
-def effect_filters(effect: VoiceEffect, strength: float) -> str:
-    filters = [TRANSFORMS[s.transform].build(scaled(s, strength), str(n)) for n, s in enumerate(effect.steps)]
+# empty when nothing in it does anything at that strength. tag prefixes its filtergraph labels, so a second effect
+# layered after it in one chain doesn't reuse them.
+def effect_filters(effect: VoiceEffect, strength: float, tag: str = "") -> str:
+    filters = [TRANSFORMS[s.transform].build(scaled(s, strength), f"{tag}{n}") for n, s in enumerate(effect.steps)]
     filters = [f for f in filters if f]
     return ",".join([*filters, LIMITER]) if filters else ""
 

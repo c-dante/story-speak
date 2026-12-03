@@ -34,6 +34,18 @@
       <span class="caption" title="Cut each segment's silent ends and cap its pauses at a quarter second; helps some recordings, not others">Trim</span>
       <label class="inline"><input type="checkbox" name="trim" value="true" {{ 'checked' if card.trim }}> silences</label>
     </form>
+    <form class="cell" id="delivery-hiss-{{ d }}" hx-post="/voices/{{ voice|urlencode }}/deliveries/{{ d }}/hiss" hx-target="#lab-deliveries"
+          hx-swap="morph:outerHTML" hx-trigger="change, submit">
+      <span class="caption">Hiss <button type="button" class="info" popovertarget="hiss-info-{{ d }}" aria-label="Why add hiss">i</button></span>
+      <div popover id="hiss-info-{{ d }}" class="info-pop">
+        Turbo copies everything about its reference, silence included. Dead digital silence (a noise-gated recording's
+        gaps, the pauses put between segments) comes back as a robotic wobble in the voice, so a faint hiss, like a quiet
+        room's tone, is laid under the joined clip. Around -62 dB suits most recordings. If you can hear the hiss in the
+        clip, go lower (-70 to -80); if takes wobble, go higher. Leave it blank for none, which suits recordings that
+        already have their own room tone.</div>
+      <label class="inline"><input type="number" name="hiss_db" step="1" min="-90" max="-40" placeholder="off"
+        value="{{ '%g'|format(card.hiss_db) if card.hiss_db is not none }}" aria-label="Hiss level in dB"> dB</label>
+    </form>
     <div class="cell end">
       <span class="caption">&nbsp;</span>
       <button type="button" class="primary" hx-post="/voices/{{ voice|urlencode }}/deliveries/{{ d }}/save" hx-target="#lab-deliveries" hx-swap="morph:outerHTML"

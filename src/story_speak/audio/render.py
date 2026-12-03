@@ -14,7 +14,7 @@ import soundfile as sf
 from story_speak.audio.asr import forgiven, word_mismatches
 from story_speak.audio.processing import MAX_PAUSE_SECONDS, implausible_duration, load_trimmed, treated, longest_pause, shorten_pauses, trim, trimmed_seconds
 from story_speak.core.util import format_numbers, parse_numbers, progress, timer
-from story_speak.audio.voice_changes import chunk_effects
+from story_speak.audio.voice_changes import chunk_effects, chunk_overlays
 from story_speak.core.schema import AUDIO, CAST, HEARD, Chunk, EngineSettings, RenderAttempt, RenderRecord, Sampling, merge_sound_alikes
 from story_speak.core.store import Story, slug
 from story_speak.audio.voices import speaker_sampling
@@ -413,9 +413,10 @@ def part_name(indexes: set[int]) -> str:
 
 
 # The audio each rendered chunk is heard with, in its players and the stitch: denoised when asked and through the voice
-# effect the script puts it under, else the chunk as rendered.
+# effect the script puts it under and its line's overlay, else the chunk as rendered.
 def heard(story: Story, chunks: list[Chunk], paths: list[Path], denoise: bool) -> list[Path]:
-    return [treated(path, effect, denoise, story.path(HEARD)) for path, effect in zip(paths, chunk_effects(story, chunks))]
+    return [treated(path, effect, denoise, story.path(HEARD), overlay)
+            for path, effect, overlay in zip(paths, chunk_effects(story, chunks), chunk_overlays(story, chunks))]
 
 
 # Joins chunks with their pauses into one mp3.

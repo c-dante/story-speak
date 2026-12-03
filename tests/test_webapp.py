@@ -124,6 +124,45 @@ def test_choosing_a_voice_redraws_who_uses_it_in_every_other_cards_picker(client
     assert f'id="voice-{views.dom_id("Holmes")}" hx-swap-oob' not in page
 
 
+# Catches a speaker's color shifting when someone joins the cast ahead of them, a chosen color not reaching the other
+# pages, or a color that isn't one saved.
+def test_a_speakers_color_stays_put_and_can_be_chosen(client):
+    http, work = client
+    story = Story(work / "alpha")
+    own = views.name_color("Holmes")
+    story.write_cast(CAST.model_copy(update={"characters": [Character(name="Adler"), *CAST.characters]}))
+
+    assert f'<h3 style="color: {own}">Holmes</h3>' in http.get("/story/alpha/cast").text
+    chosen = http.post("/story/alpha/cast/Holmes/color", data={"color": "#1E90FF"})
+    assert chosen.headers["hx-refresh"] == "true"
+    assert story.cast().characters[1].color == "#1e90ff"
+    assert 'style="color: #1e90ff"' in http.get("/story/alpha/script").text
+
+    bad = http.post("/story/alpha/cast/Holmes/color", data={"color": "blue"})
+    assert "“blue” isn&#x27;t a color" in bad.text and story.cast().characters[1].color == "#1e90ff"
+
+
+# Catches a rename leaving the speaker's script lines or voice changes under the old name, losing what the card held,
+# keeping the new name as its own alias, or taking a name someone else already goes by.
+def test_renaming_a_speaker_moves_their_lines_and_voice_changes(client):
+    http, work = client
+    story = Story(work / "alpha")
+    holmes = CAST.characters[0].model_copy(update={"aliases": ["Sherlock", "Mr. H"], "color": "#1e90ff"})
+    story.write_cast(CAST.model_copy(update={"characters": [holmes, Character(name="Watson", aliases=["John"])]}))
+    story.write_voice_changes([VoiceChange(paragraph=0, span_id="p0s0", speaker="Holmes", effect="aged", strength=0.5)])
+
+    page = http.post("/story/alpha/cast/Holmes/rename", data={"new_name": " Sherlock  "}).text
+    taken = http.post("/story/alpha/cast/Sherlock/rename", data={"new_name": "john"}).text
+
+    renamed = story.cast().characters[0]
+    assert "Renamed Holmes to Sherlock." in page
+    assert (renamed.name, renamed.aliases, renamed.description, renamed.color) == ("Sherlock", ["Mr. H"], "lean", "#1e90ff")
+    assert story.attributed()[0].spans[0].speaker == "Sherlock"
+    assert [c.speaker for c in story.voice_changes()] == ["Sherlock"]
+    assert "Watson already goes by john. Merge Sherlock into Watson instead." in taken
+    assert story.cast().characters[0].name == "Sherlock"
+
+
 # Catches a speaker's clips playing dry when they have a base effect, the effect needing a model to hear, or the clip
 # route reaching a file outside the story's voice library.
 def test_a_speakers_clips_play_through_their_base_effect_without_a_model(client, tmp_path, monkeypatch):
@@ -248,6 +287,20 @@ def test_importing_a_file_copies_it_as_the_original_and_never_replaces_a_story(c
     assert (work / "my-story" / "original.txt").read_text(encoding="utf-8") == text
     assert "already exists" in again.text and '<dialog id="new-story" open' in again.text
     assert (work / "my-story" / "original.txt").read_text(encoding="utf-8") == text
+
+
+# Catches mojibake surviving an import that asked to fix it, the fix straightening the curly quotes dialogue relies on,
+# or the fix running when unchecked.
+def test_importing_with_fix_encoding_repairs_mojibake_and_keeps_curly_quotes(client):
+    http, work = client
+    garbled = "“Now Timmy, tattling isn't nice Ã¢â‚¬Â¦ no one likes a tattle-tale,” she said.\n"
+
+    http.post("/stories", files={"file": ("a.txt", garbled.encode())}, data={"name": "fixed", "fix_encoding": "true"})
+    http.post("/stories", files={"file": ("b.txt", garbled.encode())}, data={"name": "kept"})
+
+    fixed = (work / "fixed" / "original.txt").read_text(encoding="utf-8")
+    assert fixed == "“Now Timmy, tattling isn't nice … no one likes a tattle-tale,” she said.\n"
+    assert (work / "kept" / "original.txt").read_text(encoding="utf-8") == garbled
 
 
 # Catches a story missing from the landing page, it not saying what each story needs next or how many questions wait, the
@@ -640,8 +693,8 @@ def test_a_paragraph_is_carried_over_from_its_card_at_once(client):
     assert "HX-Refresh" not in refused.headers and "9" in refused.text
 
 
-# Catches a base effect or its strength not saving from the cast card, not showing on the speaker's script lines, an
-# unknown effect or a negative strength for an effect that only runs one way being accepted.
+# Catches a base effect or its strength not saving from the cast card, not showing on the speaker's script lines (or
+# the line's ♪ tool not opening on it), an unknown effect or a negative strength for an effect that only runs one way being accepted.
 def test_a_base_effect_saves_on_the_cast_card_and_shows_on_the_script(client):
     http, work = client
     card = {"voice": "built-in", "names": "", "description": "lean"}
@@ -653,9 +706,12 @@ def test_a_base_effect_saves_on_the_cast_card_and_shows_on_the_script(client):
     backwards = http.post("/story/alpha/cast/Holmes", data={**card, "base_effect": "telephone", "base_strength": "-1"}).text
 
     assert 'name="base_effect"' in form and '<option value="aged" title="Older and frailer' in saved
-    assert re.search(r'type="range" name="base_strength" min="0" max="1" step="0.05" value="0.5"', saved)
+    assert re.search(r'type="range" name="base_strength" min="0" max="1" step="0.025" value="0.5"', saved)
     assert re.search(r'<option value="size"[^>]*data-low="-1"\s+data-high="1"', saved)
-    assert "♪ aged 0.5" in script.partition('id="line-p0s0"')[2].partition('id="line-p0s1"')[0]
+    holmes_line = script.partition('id="line-p0s0"')[2].partition('id="line-p0s1"')[0]
+    assert "♪ aged 0.5" in holmes_line
+    tool = holmes_line.partition('id="effect-set-p0s0"')[2]
+    assert re.search(r'<option value="aged"[^>]*selected', tool) and re.search(r'name="strength"[^>]*value="0.5"', tool)
     assert "No effect called kazoo" in unknown and "telephone takes a strength from 0 to 1, not -1" in backwards
     holmes = Story(work / "alpha").cast().characters[0]
     assert (holmes.base_effect, holmes.base_strength) == ("aged", 0.5)
@@ -823,6 +879,35 @@ def test_a_script_voice_change_reaches_the_speakers_later_chunks_and_shows_on_ca
     assert "/audio/heard/" not in as_rendered
 
 
+# Catches a line overlay reaching other lines or narration, wiping the story's voice changes (they share a file) or being
+# wiped by them, not showing on its line and chunk, or not going away with ×.
+def test_a_line_overlay_reaches_only_its_spoken_line_and_keeps_the_voice_changes(client):
+    http, work = client
+    story = Story(work / "alpha")
+    lines = [Chunk(id=f"c{i}", paragraph=int(span[1]), speaker=speaker, delivery="neutral", kind=kind,
+                   parts=[ChunkPart(span_id=span, text=f"He glanced over at window {i}.")], pause_after=0.9)
+             for i, (span, speaker, kind) in enumerate([("p0s0", "Holmes", "dialogue"), ("p0s1", "narrator", "narration"),
+                                                        ("p1s0", "narrator", "dialogue")])]
+    story.write_chunk_plan(ChunkPlan(text_plan=ENGINE_TEXT_PLANS["chatterbox-turbo"], chunks=lines,
+                                     sources={row.paragraph: row.fingerprint() for row in story.attributed()}))
+    render.StoryRenderer(story, story.render_settings(), retry=False).render(PausesThenFine(), lines, [None] * 3)
+
+    http.post("/story/alpha/script/p0s0/effect", data={"speaker": "narrator", "effect": "pitch", "strength": "0.5"})
+    saved = http.post("/story/alpha/script/p1s0/overlay", data={"effect": "telephone", "strength": "0.8"})
+    narration = http.post("/story/alpha/script/p0s1/overlay", data={"effect": "telephone", "strength": "1"}).text
+    http.post("/story/alpha/script/p0s0/effect", data={"speaker": "Holmes", "effect": "aged", "strength": "1"})
+    script = http.get("/story/alpha/script").text
+    chunk_rows = http.get("/story/alpha/chunks").text.split('class="chunk')[1:]
+    http.post("/story/alpha/script/p1s0/overlay", data={"remove": "1"})
+
+    assert saved.headers["HX-Refresh"] == "true" and "Overlays go on spoken lines" in narration
+    assert [o.span_id for o in Story(work / "alpha").line_overlays()] == [] and len(story.voice_changes()) == 2
+    assert [i for i, row in enumerate(chunk_rows) if "+ telephone 0.8" in row] == [2] and "♪ pitch 0.5" in chunk_rows[2]
+    line = script.partition('id="line-p1s0"')[2]
+    assert "+ telephone 0.8 on this line" in line and re.search(r'id="overlay-set-p1s0".*?<option value="telephone"[^>]*selected', line, re.S)
+    assert "+ telephone" not in script.partition('id="line-p1s0"')[0]
+
+
 # Catches the Effects page having nothing to try an effect on before any voice is added, the built-in narration not
 # playing through the draft, or a file outside the list being played.
 def test_an_effect_can_be_tried_on_the_built_in_narration_with_no_voices(client, monkeypatch, tmp_path):
@@ -880,7 +965,7 @@ def test_an_effect_is_built_step_by_step_previewed_and_saved(client, monkeypatch
     assert moved.index('name="step0_drive"') < moved.index('name="step1_hz"')
     assert '<audio controls autoplay src="/media?p=' in preview and "effect-previews" in unquote(preview)
     assert saved.headers["HX-Redirect"] == "/effects?edit=walkie-talkie"
-    assert re.search(r'type="range" name="strength" min="-2.0" max="2.0" step="0.05" value="1.5"', widened)
+    assert re.search(r'type="range" name="strength" min="-2.0" max="2.0" step="0.025" value="1.5"', widened)
     assert "Max strength goes from 1 (the chain as built) to 3, not 4" in too_far
     assert kept and kept.steps == [step("overdrive", drive=0.6), step("highpass", hz=500)] and kept.max_strength == 2
     assert "can&#39;t be renamed" in renamed and "alpha: 1 voice change" in in_use
@@ -939,6 +1024,23 @@ def test_editing_a_cleaned_paragraph_reaches_segment_and_answers_its_question(cl
     assert "Run segment" in card and "badge warn" not in card
     assert story.cleaned_text() == '"Hi," she said.\n\n"Bye."\n'
     assert story.open_questions("clean") == []
+
+
+# Catches a flagged card comparing the original with itself instead of showing the rewrite its flags are about.
+def test_a_flagged_card_shows_the_rewrite_and_accept_applies_it(client):
+    http, work = client
+    story = Story(work / "alpha")
+    story.save_cleaned(CleanedParagraph(paragraph=0, original="He waited 6 hours.", cleaned=["He waited 6 hours."],
+                                        rewrite=["He waited for hours."], problems=["numbers missing: 6"]))
+    story.save_cleaned(CleanedParagraph(paragraph=1, original="Then the bell rang.", cleaned=["Then the bell rang."]))
+
+    tab = http.get("/story/alpha/clean").text
+    flagged = http.get("/story/alpha/clean", params={"show": "flagged"}).text
+    accepted = http.post("/story/alpha/clean/0", data={"choice": "a"}).text
+
+    assert "<ins>for</ins>" in tab and "the script uses the original until you accept it" in tab
+    assert 'class="neighbour"' not in tab and re.search(r'class="neighbour"[^>]*>Then the bell rang\.', flagged)
+    assert story.cleaned()[0].cleaned == ["He waited for hours."] and "badge warn" not in accepted
 
 
 # Catches Clean again cleaning the whole story or the edit not being saved before it's cleaned again, and a card that
@@ -1347,6 +1449,13 @@ def test_a_delivery_clip_is_joined_from_its_enabled_segments_in_order(client, mo
     page = http.get("/voices/studio-interview/deliveries").text
     assert notes.status_code == 204 and "Try the 4:12 laugh.</textarea>" in page and lab.delivery_eq("tender").tag == "clear"
     assert "hx-confirm" not in page
+    http.post("/voices/studio-interview/deliveries/tender/save")
+    quieter = http.post("/voices/studio-interview/deliveries/tender/hiss", data={"hiss_db": "-75"}).text
+    too_loud = http.post("/voices/studio-interview/deliveries/tender/hiss", data={"hiss_db": "-20"}).text
+    assert "changed since saved" in quieter and re.search(r'name="hiss_db"[^>]*value="-75"', quieter)
+    assert "from -90 to -40" in too_loud and lab.delivery_settings("tender").hiss_db == -75
+    http.post("/voices/studio-interview/deliveries/tender/hiss", data={"hiss_db": ""})
+    assert lab.delivery_settings("tender").hiss_db is None
 
 
 # Catches a Transcribe in flight losing its "transcribing…" state on the next refresh (it once lived only in the button's

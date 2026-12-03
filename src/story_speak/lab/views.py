@@ -6,11 +6,11 @@ from typing import Literal, cast
 import soundfile as sf
 from story_speak.runtime.jobs import JobRunner
 from story_speak.lab.audio import (
-    JOIN_PAUSE_SECONDS, MIN_REFERENCE_SECONDS, NOISE_FLOOR_DB, cues, equalize, join, read, save_clip, scores, suggest_eq, tone,
+    JOIN_PAUSE_SECONDS, MIN_REFERENCE_SECONDS, cues, equalize, join, read, save_clip, scores, suggest_eq, tone,
 )
 from story_speak.core.schema import (
-    DELIVERIES, EQ_PRESETS, LAB_BUNDLES, LAB_COMPARE, LAB_PREVIEWS, LAB_REPLACED, LAB_SOURCES, Delivery, DeliveryClip, DeliveryPreview, Eq,
-    TURBO_SAMPLING, Membership, Segment,
+    DELIVERIES, EQ_PRESETS, HISS_RANGE_DB, LAB_BUNDLES, LAB_COMPARE, LAB_PREVIEWS, LAB_REPLACED, LAB_SOURCES, Delivery, DeliveryClip,
+    DeliveryPreview, DeliverySettings, Eq, TURBO_SAMPLING, Membership, Segment,
 )
 from pydantic import ValidationError
 from story_speak.core.store import VoiceLab
@@ -279,8 +279,10 @@ def bundle_parts(lab: VoiceLab, delivery: str) -> list[Segment]:
 
 # Fingerprints a bundle by its segments and ranges, and by how they're joined (noise floor, pause, trim), so clips saved
 # before a change to joining show as changed.
-def bundle_key(parts: list[Segment], trim: bool) -> str:
-    joining = f"floor{NOISE_FLOOR_DB:g}|pause{JOIN_PAUSE_SECONDS:g}|" + ("trim|" if trim else "")
+def bundle_key(parts: list[Segment], settings: DeliverySettings, trim: bool | None = None) -> str:
+    trim = settings.trim if trim is None else trim
+    floor = "off" if settings.hiss_db is None else f"{settings.hiss_db:g}"
+    joining = f"floor{floor}|pause{JOIN_PAUSE_SECONDS:g}|" + ("trim|" if trim else "")
     fingerprint = joining + "|".join(f"{s.id}:{s.start}:{s.end}" for s in parts)
     return hashlib.sha1(fingerprint.encode()).hexdigest()[:12]
 
@@ -291,10 +293,11 @@ def render_bundle(lab: VoiceLab, delivery: str, trim: bool | None = None) -> Pat
     parts = bundle_parts(lab, delivery)
     if not parts:
         raise ValueError(f"No segments enabled in {delivery}. Enable some, or add them from the segment list.")
-    trim = lab.delivery_settings(delivery).trim if trim is None else trim
-    bundle = lab.path(LAB_BUNDLES) / f"{delivery}-{bundle_key(parts, trim)}.wav"
+    settings = lab.delivery_settings(delivery)
+    trim = settings.trim if trim is None else trim
+    bundle = lab.path(LAB_BUNDLES) / f"{delivery}-{bundle_key(parts, settings, trim)}.wav"
     if not bundle.exists():
-        join([(lab.audio(s.source), s.start, s.end) for s in parts], bundle, trim)
+        join([(lab.audio(s.source), s.start, s.end) for s in parts], bundle, trim, settings.hiss_db)
     return bundle
 
 
@@ -368,7 +371,7 @@ def save_delivery(lab: VoiceLab, delivery: str) -> DeliveryClip:
     save_clip(finished, lab.path(clip_file(delivery)), lab.path(LAB_REPLACED))
     settings = lab.delivery_settings(delivery)
     record = DeliveryClip(delivery=cast(Delivery, delivery), file=clip_file(delivery), parts=[s.id for s in parts],
-                          key=bundle_key(parts, settings.trim), saved_at=time.strftime("%Y-%m-%d %H:%M:%S"),
+                          key=bundle_key(parts, settings), saved_at=time.strftime("%Y-%m-%d %H:%M:%S"),
                           eq=settings.eq.tag, eq_settings=settings.eq, trim=settings.trim)
     lab.save_delivery_clip(record)
     return record
@@ -378,7 +381,7 @@ def save_delivery(lab: VoiceLab, delivery: str) -> DeliveryClip:
 # its key and EQ, so a preview can say which clip it was made with.
 def prompt_fingerprint(lab: VoiceLab, delivery: str) -> str:
     settings = lab.delivery_settings(delivery)
-    return f"{bundle_key(bundle_parts(lab, delivery), settings.trim)}-{settings.eq.tag}"
+    return f"{bundle_key(bundle_parts(lab, delivery), settings)}-{settings.eq.tag}"
 
 
 def saved_fingerprint(record: DeliveryClip | None) -> str | None:
@@ -464,13 +467,28 @@ def set_trim(lab: VoiceLab, delivery: str, trim: bool):
     lab.update_delivery_settings(delivery, trim=trim)
 
 
-# Copies a delivery's trim and EQ to every other delivery, since what suits a recording tends to suit all of its
+# Sets the hiss laid under a delivery's joined clip, in dB; blank turns it off.
+def set_hiss(lab: VoiceLab, delivery: str, level: str):
+    if not level.strip():
+        lab.update_delivery_settings(delivery, hiss_db=None)
+        return
+    low, high = HISS_RANGE_DB
+    try:
+        db = float(level)
+    except ValueError:
+        raise ValueError(f"Hiss takes a level in dB from {low:g} to {high:g}, or blank for none, not {level!r}.")
+    if not low <= db <= high:
+        raise ValueError(f"Hiss takes a level in dB from {low:g} to {high:g}, or blank for none, not {db:g}.")
+    lab.update_delivery_settings(delivery, hiss_db=db)
+
+
+# Copies a delivery's trim, hiss and EQ to every other delivery, since what suits a recording tends to suit all of its
 # deliveries.
 def apply_everywhere(lab: VoiceLab, delivery: str):
     settings = lab.delivery_settings(delivery)
     for other in DELIVERIES:
         if other != delivery:
-            lab.update_delivery_settings(other, trim=settings.trim, eq=settings.eq, custom=settings.custom)
+            lab.update_delivery_settings(other, trim=settings.trim, hiss_db=settings.hiss_db, eq=settings.eq, custom=settings.custom)
 
 
 # One card per delivery that has segments or a saved clip: its segments in order, the joined length, the clip in the
@@ -493,14 +511,14 @@ def delivery_cards(lab: VoiceLab) -> list[dict]:
         clip = lab.path(clip_file(delivery))
         settings = lab.delivery_settings(delivery)
         eq = settings.eq
-        key = bundle_key(parts, settings.trim)
+        key = bundle_key(parts, settings)
         current = bool(record and parts and record.key == key and record.eq == eq.tag)
         cards.append({
             "delivery": delivery, "seconds": round(seconds, 1), "short": seconds < MIN_REFERENCE_SECONDS, "saved": record,
             "rows": [{"s": s, "m": m, "overlaps": crossing[s.id]} for s, m in rows], "clip": clip if clip.is_file() else None,
             "status": "unsaved" if not record else ("current" if current else "changed"),
             "eq": eq, "suggested_eq": suggest_eq(tone(*read(bundle))) if bundle else None,
-            "custom": settings.custom, "notes": settings.notes, "trim": settings.trim,
+            "custom": settings.custom, "notes": settings.notes, "trim": settings.trim, "hiss_db": settings.hiss_db,
             "disabled": delivery in disabled, "renders_with": delivery_clip(lab.root, delivery)[0] if delivery in disabled else None,
             "draft": f"{key}-{eq.tag}" if parts and not current else None,
             "previews": preview_rows(lab, delivery),

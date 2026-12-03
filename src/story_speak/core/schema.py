@@ -67,10 +67,12 @@ class FolderMeta(Record):
 
 
 # One paragraph of clean's output; cleaned.jsonl is an append log where the last row per paragraph wins.
+# cleaned is the text later passes use; rewrite holds a flagged model rewrite until it's accepted.
 class CleanedParagraph(Record):
     paragraph: int
     original: str
     cleaned: list[str]
+    rewrite: list[str] = []
     problems: list[str] = []
     exclamations_toned: bool = False
 
@@ -146,6 +148,7 @@ class Character(Record):
     sampling: SamplingOverride = SamplingOverride()
     base_effect: str = NO_EFFECT
     base_strength: float = Field(default=0, ge=-MAX_STRENGTH, le=MAX_STRENGTH)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-f]{6}$", exclude_if=lambda color: color is None)
 
 
 # A first-person narrator can speak their quoted lines in dialogue_voice; None speaks them in the narration voice.
@@ -274,9 +277,20 @@ class VoiceChange(Record):
     glide: Glide = ""
 
 
-# Every voice change in the story; voice_changes.json, set on the Script tab. One per line per speaker.
+# An effect laid over one script line only, on top of whatever its speaker is heard through there: a scene's echo or an
+# inner voice, rather than a change in the character. It's never carried on to the next line.
+class LineOverlay(Record):
+    paragraph: int
+    span_id: str
+    effect: str = Field(min_length=1)
+    strength: float = Field(default=1, ge=-MAX_STRENGTH, le=MAX_STRENGTH)
+
+
+# Every voice change and line overlay in the story; voice_changes.json, set on the Script tab. One change per line per
+# speaker, one overlay per line.
 class VoiceChanges(Record):
     changes: list[VoiceChange] = []
+    overlays: list[LineOverlay] = []
 
 
 # sources holds each chunked paragraph's script fingerprint, so a rerun only redoes paragraphs whose script changed.
@@ -772,15 +786,20 @@ def as_eq(value):
     return EQ_PRESETS[value] if isinstance(value, str) and value in EQ_PRESETS else value
 
 
+DEFAULT_HISS_DB = -62.0
+HISS_RANGE_DB = (-90.0, -40.0)
+
+
 # A delivery's working settings: its EQ, chosen before saving so the unsaved player and Preview in Turbo hear the same
 # thing; custom when its bands are set by hand rather than from a preset (the card shows them then); trim, whether each
-# segment's silences are tightened when joined; free notes; and the line its last trim × EQ comparison spoke.
-# Last row per delivery wins.
+# segment's silences are tightened when joined; hiss_db, the level of the noise floor laid under the joined clip (None
+# for none); free notes; and the line its last trim × EQ comparison spoke. Last row per delivery wins.
 class DeliverySettings(Record):
     delivery: Delivery
     eq: Annotated[Eq, BeforeValidator(as_eq)] = Eq()
     custom: bool = False
     trim: bool = False
+    hiss_db: float | None = DEFAULT_HISS_DB
     notes: str = ""
     compare_line: str = ""
 

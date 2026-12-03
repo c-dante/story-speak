@@ -10,7 +10,7 @@
   {% if unattributed %}{{ carry_button(name, "#reattribute-note") }}{% endif %}
 </form>
 <div id="reattribute-note"></div>
-<div class="head chips-inline">
+<div class="head chips-inline" id="page-chips">
   {{ show_chip("review", "to review", to_review, show, q, chapter, "Paragraphs with a line flagged for review or an open speaker question, or that attribute has to redo") }}
   {% if first_review is not none %}<a href="?{{ {'at': first_review, 'chapter': chapter, 'show': show}|qs }}" title="Jump to the first paragraph to review, with the script around it">first to review ▶</a>{% endif %}
 </div>

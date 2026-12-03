@@ -60,8 +60,8 @@ def _filter(source: Path, output: Path, filters: str, what: str):
 # effect, else source itself when neither applies. The copy's name carries a hash of both (the effect's whole chain and
 # any glide's schedule, so editing the effect remakes it) and of the source file as it is now, so a new take or trimmed
 # pauses make a fresh copy; older copies of the same source are removed.
-def treated(source: Path, effect: HeardEffect | None, denoise: bool, folder: Path) -> Path:
-    chain, schedule = heard_chain(source, effect)
+def treated(source: Path, effect: HeardEffect | None, denoise: bool, folder: Path, overlay: HeardEffect | None = None) -> Path:
+    chain, schedule = heard_chain(source, effect, overlay)
     if not chain and not denoise:
         return source
     made_of = f"{chain}|{schedule}|{denoise}|{source.stat().st_mtime_ns}|{source.stat().st_size}"
@@ -79,14 +79,17 @@ def treated(source: Path, effect: HeardEffect | None, denoise: bool, folder: Pat
     return output
 
 
-# The effect's chain for source and, for a glide, its command schedule across the source's length ("" otherwise).
-def heard_chain(source: Path, effect: HeardEffect | None) -> tuple[str, str]:
-    if effect is None:
-        return "", ""
-    if not effect.glides:
-        return effect_filters(effect.effect, effect.strength), ""
-    info = sf.info(source)
-    return glide_filters(effect.effect, effect.strength, effect.strength_end or 0, info.duration, info.samplerate)
+# The effect's chain for source, then the line's overlay after it, and, for a glide, its command schedule across the
+# source's length ("" otherwise).
+def heard_chain(source: Path, effect: HeardEffect | None, overlay: HeardEffect | None = None) -> tuple[str, str]:
+    chain, schedule = "", ""
+    if effect is not None and not effect.glides:
+        chain = effect_filters(effect.effect, effect.strength)
+    elif effect is not None:
+        info = sf.info(source)
+        chain, schedule = glide_filters(effect.effect, effect.strength, effect.strength_end or 0, info.duration, info.samplerate)
+    layered = effect_filters(overlay.effect, overlay.strength, "overlay") if overlay else ""
+    return ",".join(part for part in (chain, layered) if part), schedule
 
 
 def load_trimmed(path: Path) -> np.ndarray:

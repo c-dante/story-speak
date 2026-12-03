@@ -228,6 +228,25 @@ def test_a_glide_renders_smoothly_in_one_pass(tmp_path):
     assert len(growing) / RATE == pytest.approx(-2 * np.log(0.88) / 0.12, abs=0.08)
 
 
+# Catches an overlay replacing the voice effect instead of following it, two branching effects (robotize under robotize)
+# clashing over their filtergraph labels, or an overlay not layering on a gliding effect.
+def test_an_overlay_is_heard_after_the_voice_effect_even_when_both_branch(tmp_path):
+    source = tone(tmp_path / "a.wav", 220, 4000)
+    robot = VoiceEffect(name="robotize", steps=[step("robotize", amount=0.7)])
+    pitch = HeardEffect(effect=built_in("pitch"), strength=1)
+
+    def through(effect, overlay, name):
+        return sf.read(treated(source, effect, False, tmp_path / name, overlay), dtype="float32")[0]
+
+    layered = through(pitch, HeardEffect(effect=built_in("telephone"), strength=1), "layered")
+    twice = through(HeardEffect(effect=robot, strength=1), HeardEffect(effect=robot, strength=1), "twice")
+    gliding = through(HeardEffect(effect=built_in("pitch"), strength=0, strength_end=1), HeardEffect(effect=robot, strength=1), "glide")
+
+    assert pitch_hz(layered) == pytest.approx(440, rel=0.05)
+    assert band_db(layered, 7800, 8200) < band_db(through(pitch, None, "plain"), 7800, 8200) - 10
+    assert np.abs(twice).max() > 0.01 and np.abs(gliding).max() > 0.01
+
+
 # Catches the library starting empty instead of with the built-in effects, a saved effect not being kept, a name taken
 # twice, a setting out of its transform's range being saved, and a deleted effect still heard.
 def test_the_library_starts_with_the_built_ins_and_refuses_bad_effects(tmp_path):

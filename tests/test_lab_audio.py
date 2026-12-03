@@ -99,7 +99,8 @@ def band_pass(wav, above=0.0, below=RATE / 2):
 
 # Catches pieces joined without the pause between them (or the wrong lengths), trim leaving silent ends or long pauses
 # inside a piece (or trimming when it's off), any stretch of a joined clip left as dead digital silence (Turbo copies
-# these as a robotic wobble), or saving a clip silently overwriting the voice's existing one.
+# these as a robotic wobble), a hiss level that isn't honoured (or can't be turned off), or saving a clip silently
+# overwriting the voice's existing one.
 def test_pieces_join_with_a_pause_and_saving_moves_the_old_clip_aside(tmp_path):
     sf.write(tmp_path / "audio.wav", np.concatenate([speech(9.0), silence(1.0), speech(2.0)]), RATE)
     join([(tmp_path / "audio.wav", 1.0, 4.0), (tmp_path / "audio.wav", 5.0, 9.0)], tmp_path / "bundle.wav")
@@ -113,6 +114,10 @@ def test_pieces_join_with_a_pause_and_saving_moves_the_old_clip_aside(tmp_path):
         wav, _ = sf.read(tmp_path / joined)
         frames = wav[: len(wav) // 240 * 240].reshape(-1, 240)
         assert 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)).min()) > -70
+    join([(tmp_path / "audio.wav", 9.0, 10.0)], tmp_path / "quiet.wav", hiss_db=-80)
+    join([(tmp_path / "audio.wav", 9.0, 10.0)], tmp_path / "bare.wav", hiss_db=None)
+    level = lambda name: 20 * np.log10(np.sqrt((sf.read(tmp_path / name)[0] ** 2).mean()) + 1e-12)
+    assert level("quiet.wav") == pytest.approx(-80, abs=1.5) and level("bare.wav") < -120
     voice = tmp_path / "alto"
     voice.mkdir()
     sf.write(voice / "tender.wav", speech(6.0), RATE)
