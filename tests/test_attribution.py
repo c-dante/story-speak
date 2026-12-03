@@ -1,4 +1,4 @@
-from story_speak.cast.attribution import CAST_STYLES, apply_labels, build_cast, merge_cast, narrator_candidates, speaker_lookup
+from story_speak.cast.attribution import CAST_STYLES, apply_labels, cast_prompt, build_cast, merge_cast, narrator_candidates, speaker_lookup, speaking_characters
 from story_speak.cast.reviews import NarratorReview
 from story_speak.core.schema import Answer, AttributedParagraph, Cast, Character, Narrator, SegmentedParagraph, TextPlan
 from story_speak.text.segment import split_spans
@@ -218,6 +218,42 @@ def test_the_narrator_is_asked_and_naming_it_folds_in_only_that_character():
     assert named.narrator.names == ["Watson", "Dr. Watson"]
     assert [c.name for c in named.characters] == ["Irene"]
     assert (speaker_lookup(named)["watson"], speaker_lookup(named)["adler"]) == ("narrator", "Irene")
+
+
+# Catches places and people only talked about joining the cast: a character must quote a line the excerpt has them say.
+def test_cast_keeps_only_characters_whose_quoted_line_is_in_the_excerpt():
+    dialogue = ["Like Sisyphus,", "I’m back in the basement.", "Dinner’s ready!"]
+    found = [
+        {"name": "Steve", "aliases": [], "description": "", "line": "I'm back in the  basement"},
+        {"name": "Mom", "aliases": [], "description": "", "line": "dinner's ready"},
+        {"name": "A basement", "aliases": ["A basement"], "description": "Steve's lab", "line": ""},
+        {"name": "Sisyphus", "aliases": [], "description": "", "line": "Steve said"},
+        {"name": "A guy", "aliases": [], "description": "", "line": "A guy waved."},
+    ]
+
+    assert [c["name"] for c in speaking_characters(found, dialogue)] == ["Steve", "Mom"]
+
+
+# Catches a later window renaming someone found earlier: it's shown who's known and reusing the name merges the aliases.
+def test_later_windows_see_the_cast_so_far_and_reusing_a_name_adds_aliases():
+    first = [{"name": "Steven Harlan", "aliases": ["Steve"], "description": "Lanky. Curious.", "line": ""}]
+    later = [{"name": "Steven Harlan", "aliases": ["Mr. Harlan"], "description": "", "line": ""}]
+
+    prompt = cast_prompt("“Hi,” said Mr. Harlan.", merge_cast(first))
+
+    assert "Steven Harlan (also Steve): Lanky. Curious." in prompt and prompt.endswith("Excerpt:\n\n“Hi,” said Mr. Harlan.")
+    assert cast_prompt("text", []) == "Excerpt:\n\ntext"
+    assert [(c.name, c.aliases) for c in merge_cast(first + later)] == [("Steven Harlan", ["Steve", "Mr. Harlan"])]
+
+
+# Catches "Steve and the chemistry set" style entries becoming characters of their own.
+def test_joined_names_keep_only_the_first_person():
+    found = [
+        {"name": "Steve and the chemistry set", "aliases": ["Steve & Mom", "Stevie"], "description": "", "line": ""},
+        {"name": "Steve", "aliases": ["Steven Harlan"], "description": "Lanky.", "line": ""},
+    ]
+
+    assert [(c.name, c.aliases, c.description) for c in merge_cast(found)] == [("Steve", ["Stevie", "Steven Harlan"], "Lanky.")]
 
 
 # Catches characters being merged on a shared alias (chains of "the doctor" or "the girl" swallowed whole casts).

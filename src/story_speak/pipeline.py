@@ -18,9 +18,12 @@ from story_speak.cast.attribution import (
     attribute_prompt,
     attribute_schema,
     build_cast,
+    cast_prompt,
+    merge_cast,
     narration_only_labels,
     narrator_candidates,
     speaker_lookup,
+    speaking_characters,
 )
 from story_speak.cast.carry_over import carry_script
 from story_speak.core.profiler import run_profiled
@@ -226,16 +229,16 @@ def run_segment(args):
     print(f"{len(rows)} paragraphs, {dialogue} dialogue spans segmented in {story.name}")
 
 
-def cast_windows(segments: list[SegmentedParagraph]) -> list[str]:
+def cast_windows(segments: list[SegmentedParagraph]) -> list[list[SegmentedParagraph]]:
     windows, current, words = [], [], 0
     for row in segments:
-        current.append(row.text)
+        current.append(row)
         words += len(row.text.split())
         if words >= CAST_WINDOW_WORDS:
-            windows.append("\n\n".join(current))
+            windows.append(current)
             current, words = [], 0
     if current:
-        windows.append("\n\n".join(current))
+        windows.append(current)
     return windows
 
 
@@ -257,14 +260,15 @@ def run_cast(args):
     style = CAST_STYLES[args.cast_style]
     found, narrator_names = [], []
     windows = cast_windows(segments)
-    for i, window in enumerate(windows):
+    texts = ["\n\n".join(row.text for row in window) for window in windows]
+    for i, (window, text) in enumerate(zip(windows, texts)):
         progress("Cast window", i + 1, len(windows))
         with timer(f"Cast window {i + 1}/{len(windows)}"):
-            result = client.complete_json(style.system, f"Excerpt:\n\n{window}", style.schema)
-        found += result["characters"]
+            result = client.complete_json(style.system, cast_prompt(text, merge_cast(found)), style.schema)
+        found += speaking_characters(result["characters"], [s.text for row in window for s in row.spans if s.kind == "dialogue"])
         narrator_names.append(result["narrator_name"])
     library = os.path.relpath(args.voices.resolve(), story.work.resolve())
-    cast = build_cast(found, library, style, "\n\n".join(windows))
+    cast = build_cast(found, library, style, "\n\n".join(texts))
     story.write_cast(cast)
 
     candidates = narrator_candidates(narrator_names)

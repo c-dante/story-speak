@@ -19,13 +19,16 @@ from story_speak.core.schema import (
 
 CONTEXT_PARAGRAPHS = 3
 
-CAST_SYSTEM = """You read fiction and list its characters.
-List every character who speaks or is referred to by name in the excerpt.
+CAST_SYSTEM = """You read fiction and list the characters who speak aloud.
+List only people who say something inside quotation marks in the excerpt. Skip anyone only talked about or remembered,
+places, objects, animals that don't talk, groups, unnamed people ("a guy"), and the first-person narrator ("I").
+One person per entry: never join names or things with "and".
 - name: the fullest name the excerpt gives.
 - aliases: {aliases}
 - description: a few plain words on how they look, then a few on how they come across ("Tall, grey beard. Gruff, few
   words."); no story events or relationships.
-Do not list the first-person narrator ("I"), groups, or unnamed background people.
+- line: one thing they say in the excerpt, copied exactly from inside the quotation marks.
+When a speaker is someone in "Characters found so far", use that exact name and put any new names for them in aliases.
 narrator_name: the first-person narrator's name if the excerpt gives it, otherwise ""."""
 
 ATTRIBUTE_SYSTEM = f"""You prepare fiction for a multi-voice audiobook. The current paragraph is split into numbered spans: dialogue spans are the words inside quotation marks, narration spans are everything else.
@@ -55,6 +58,7 @@ def cast_schema(list_limits: dict | None = None, name_limits: dict | None = None
                         "name": {"type": "string"},
                         "aliases": {"type": "array", "items": alias, **(list_limits or {})},
                         "description": {"type": "string"},
+                        "line": {"type": "string"},
                     }
                 ),
             },
@@ -77,17 +81,40 @@ def attribute_schema(span_ids: list[str], speakers: list[str]) -> dict:
     return strict_object({"spans": {"type": "array", "items": span}})
 
 
+def _plain_words(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", "", text.lower()).split())
+
+
+# Keeps the characters whose quoted line is in the excerpt's dialogue, so people only talked about never join the cast.
+def speaking_characters(found: list[dict], dialogue: list[str]) -> list[dict]:
+    spoken = [_plain_words(text) for text in dialogue]
+    return [c for c in found if (line := _plain_words(c["line"])) and any(line in text for text in spoken)]
+
+
+# One cast window's request: the characters earlier windows found, so the same person keeps one name, then the excerpt.
+def cast_prompt(excerpt: str, known: list[Character]) -> str:
+    lines = [f"- {c.name}{f' (also {", ".join(c.aliases)})' if c.aliases else ''}: {c.description}" for c in known]
+    found = "Characters found so far:\n" + "\n".join(lines) + "\n\n" if known else ""
+    return f"{found}Excerpt:\n\n{excerpt}"
+
+
+# The first person of a joined name ("Steve and the chemistry set" -> "Steve"); a name never holds two.
+def _first_person(name: str) -> str:
+    return re.split(r"\s+(?:and|&)\s+", name.strip(), maxsplit=1, flags=re.IGNORECASE)[0]
+
+
 # Combines the characters found in separate windows: the same name found again adds its aliases. Characters that only
 # share an alias stay apart, to merge by hand on the Cast tab.
 def merge_cast(found: list[dict]) -> list[Character]:
     merged: dict[str, Character] = {}
     for character in found:
-        names = [n.strip() for n in [character["name"], *character["aliases"]] if n.strip()]
+        names = [n.strip() for n in [_first_person(character["name"]), *character["aliases"]] if n.strip()]
+        names = list(dict.fromkeys(n for n in names if n == _first_person(n)))
         if not names:
             continue
         entry = merged.setdefault(names[0].lower(), Character(name=names[0], description=character["description"].strip()))
         known = {entry.name.lower(), *(a.lower() for a in entry.aliases)}
-        entry.aliases += [n for n in dict.fromkeys(names[1:]) if n.lower() not in known]
+        entry.aliases += [n for n in names[1:] if n.lower() not in known]
         entry.description = entry.description or character["description"].strip()
     return list(merged.values())
 
