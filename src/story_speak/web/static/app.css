@@ -32,6 +32,14 @@ form.search input { flex: 1; max-width: 480px; }
 .top .global a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; color: var(--text); text-decoration: none; font-weight: 500; }
 .top .global a:hover { background: var(--border); }
 .top .global a.active { background: var(--accent); color: #fff; }
+.top .global a { position: relative; }
+.top .global a:has(.service.running) { box-shadow: inset 0 0 0 2px #16a34a; }
+.service-icons { position: absolute; top: calc(100% - 6px); left: 0; right: 0; display: flex; justify-content: center; gap: 2px; }
+.service-icons .service { display: flex; padding: 0 2px; background: var(--panel); border-radius: 4px; }
+.service-icons .icon { width: 12px; height: 12px; }
+.service-icons .service.running { color: #16a34a; }
+.service-icons .service.starting { color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
 svg.icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 table.storage { width: 100%; }
 table.storage td { padding-top: 6px; padding-bottom: 6px; border-top: 1px solid var(--border); }
@@ -285,8 +293,18 @@ button.icon.span-edit:hover { opacity: 1; }
 .line-edit { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 6px; }
 
 .speaker h3 { min-width: 110px; margin: 0; align-self: center; }
+.speaker .row.compact { align-items: center; }
+.speaker .voice-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.speaker .voice-stack .subtext { font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.speaker .collapse-toggle::before { content: "▾"; }
+.speaker.collapsed .collapse-toggle::before { content: "▸"; }
+.speaker.collapsed { padding-top: 6px; padding-bottom: 6px; }
+.speaker.collapsed h3 { width: 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.speaker.collapsed .expanded-only, .speaker:not(.collapsed) .collapsed-only { display: none; }
 .speaker details.rename { display: inline-flex; align-items: center; gap: 4px; align-self: center; }
-.speaker details.rename summary { list-style: none; cursor: pointer; color: var(--muted); }
+.speaker details.rename summary { list-style: none; cursor: pointer; color: var(--muted); width: 1.2em; text-align: center; }
+.speaker .rename-spacer { width: 1.2em; flex: none; }
+.speaker .color-spacer { width: 1.8em; flex: none; }
 .speaker details.rename[open] + h3 { display: none; }
 .color-pick input[type=color] { width: 1.8em; height: 1.8em; padding: 0; border: none; background: none; cursor: pointer; }
 .speaker .voice-row { align-items: start; }

@@ -10,6 +10,7 @@ from typing import Literal, TypeVar, cast
 
 import ftfy
 from pydantic import BaseModel, ValidationError
+from story_speak.core.glides import ended_glides
 from story_speak.core.record_db import RecordDb, RowKey
 from story_speak.core.schema import (
     ATTRIBUTED,
@@ -525,7 +526,11 @@ class Story(RecordFolder):
         return self._optional(VoiceChanges, VOICE_CHANGES) or VoiceChanges()
 
     def voice_changes(self) -> list[VoiceChange]:
-        return self._voice_changes_file().changes
+        changes = self._voice_changes_file().changes
+        if not any(c.glide == "next" for c in changes):
+            return changes
+        lines = [(row.paragraph, span.id, span.speaker, span.kind) for row in self.attributed() for span in row.spans]
+        return ended_glides(changes, lines)
 
     def write_voice_changes(self, changes: list[VoiceChange]):
         ordered = sorted(changes, key=lambda c: (c.paragraph, c.span_id, c.speaker))

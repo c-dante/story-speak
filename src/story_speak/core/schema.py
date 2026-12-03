@@ -8,10 +8,12 @@ NARRATOR = "narrator"
 UNKNOWN = "unknown"
 NO_EFFECT = ""
 MAX_STRENGTH = 3
-# How a voice change arrives: at once, or gliding from the strength before it across its own line or across every line
-# of theirs until their next change.
-Glide = Literal["", "line", "next"]
-GLIDES: dict[str, str] = {"": "at once", "line": "glide over this line", "next": "glide until their next change"}
+# How a voice change arrives: at once, or gliding from the strength before it across its own line. A "start" holds no
+# effect of its own: it marks where a glide begins, and the speaker's next change is where it ends, at that change's
+# strength. "next" is the old glide that set its strength at the start; a story's file still has them until it's next
+# written (see glides.ended_glides).
+Glide = Literal["", "line", "start", "next"]
+GLIDES: dict[str, str] = {"": "at once", "line": "glide over this line", "start": "start a glide, ended on a later line"}
 Transform = Literal["pitch", "pitch_formant", "tempo", "low_shelf", "high_shelf", "lowpass", "highpass", "echo", "reverb",
                     "chorus", "tremolo", "vibrato", "overdrive", "robotize", "volume"]
 

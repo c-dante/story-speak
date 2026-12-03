@@ -31,7 +31,8 @@
         ("Settings", "settings", "/settings" ~ for_story, "/settings"),
       ] %}
       {% set open = request.url.path.startswith(prefix) %}
-      <a href="{{ href }}" class="{{ 'active' if open }}" {{ 'aria-current="page"'|safe if open }}>{{ icon(glyph) }}{{ label }}</a>
+      <a href="{{ href }}" class="{{ 'active' if open }}" {{ 'aria-current="page"'|safe if open }}>{{ icon(glyph) }}{{ label }}
+        {%- if glyph == "services" %}<span class="service-icons" hx-get="/nav/services" hx-trigger="load, every 5s" hx-swap="morph:innerHTML"></span>{% endif %}</a>
       {% endfor %}
     </nav>
   </header>

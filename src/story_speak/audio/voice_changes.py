@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from story_speak.audio.effects import effect_named, heard_effect, load_library, strength_problem
 from story_speak.core.schema import (
     CAST, GLIDES, NARRATOR, NO_EFFECT, Chunk, EffectLibrary, Glide, HeardEffect, LineOverlay, VoiceChange,
@@ -12,52 +14,90 @@ from story_speak.core.store import Story
 # say aloud. Changes on lines no longer in the script count for nothing.
 #
 # A gliding change moves from the change before it across its reach: their first line from the change on ("line"), or
-# every line of theirs it's in force for ("next"), each line taking its share of the glide by weight (its text's
-# length; a line split across chunks shares it). See glide_ends for where it glides from.
+# every line of theirs from a glide start through the first one at or after the change that ends it, each line taking
+# its share of the glide by weight (its text's length; a line split across chunks shares it), so the glide reaches the
+# end's strength as that line finishes. A start with no change after it holds the strength before it. See glide_ends
+# for where a glide goes from.
 def projected_effects(order: list[str], lines: list[tuple[str, str, str]], changes: list[VoiceChange],
                       library: EffectLibrary, bases: dict[str, VoiceChange] | None = None,
                       weights: list[float] | None = None) -> list[HeardEffect | None]:
+    in_force = lines_in_force(order, lines, changes, bases)
+    weights = weights or [1.0] * len(lines)
+    first_line: dict[tuple[str, str], str] = {}
+    for force, (span_id, _, _) in zip(in_force, lines):
+        if force is not None and force.target is not None and (force.start is None or force.ends):
+            first_line.setdefault(change_key(force.target), span_id)
+    keys = [force.glide_key(first_line, line[0]) if force else None for force, line in zip(in_force, lines)]
+    totals: dict[tuple[str, str], float] = {}
+    for key, weight in zip(keys, weights):
+        if key:
+            totals[key] = totals.get(key, 0) + weight
+    done: dict[tuple[str, str], float] = {}
+    projected = []
+    for force, key, weight in zip(in_force, keys, weights):
+        target = force.target if force else None
+        if force is None:
+            projected.append(None)
+        elif key is None or target is None:
+            projected.append(heard_effect(library, force.held.effect, force.held.strength))
+        else:
+            so_far = done.get(key, 0)
+            done[key] = so_far + weight
+            effect, start, end = glide_ends(force.before, target)
+            projected.append(glided(library, effect, along(start, end, so_far / totals[key]),
+                                    along(start, end, (so_far + weight) / totals[key])))
+    return projected
+
+
+# What decides how one spoken line is heard: the settled change before (where a glide goes from), the change in force or
+# the one a glide start is heading for (None while nothing ends it), that glide start, and whether the line is at or
+# after the change that ends it (ends), where only the first such line still glides.
+@dataclass(frozen=True)
+class InForce:
+    before: VoiceChange
+    target: VoiceChange | None
+    start: VoiceChange | None
+    ends: bool = False
+
+    @property
+    def held(self) -> VoiceChange:
+        return self.target if self.target is not None and (self.start is None or self.ends) else self.before
+
+    def glide_key(self, first_line: dict[tuple[str, str], str], span_id: str) -> tuple[str, str] | None:
+        if self.target is None:
+            return None
+        if self.start is not None:
+            return change_key(self.start) if not self.ends or first_line[change_key(self.target)] == span_id else None
+        if self.target.glide == "line" and first_line[change_key(self.target)] == span_id:
+            return change_key(self.target)
+        return None
+
+
+# Each line's InForce for its speaker; None for narration. Changes on lines no longer in order count for nothing.
+def lines_in_force(order: list[str], lines: list[tuple[str, str, str]], changes: list[VoiceChange],
+                   bases: dict[str, VoiceChange] | None = None) -> list[InForce | None]:
     position = {span_id: i for i, span_id in enumerate(order)}
     timeline: dict[str, list[VoiceChange]] = {}
     for change in sorted((c for c in changes if c.span_id in position), key=lambda c: position[c.span_id]):
         timeline.setdefault(change.speaker, []).append(change)
-    in_force: list[tuple[VoiceChange, VoiceChange] | None] = []
+    found: list[InForce | None] = []
     for span_id, speaker, kind in lines:
         if kind != "dialogue":
-            in_force.append(None)
+            found.append(None)
             continue
         at = position.get(span_id)
-        history = [(bases or {}).get(speaker) or base_change(speaker, NO_EFFECT, 0),
-                   *(c for c in timeline.get(speaker, []) if at is not None and position[c.span_id] <= at)]
-        in_force.append((history[-2] if len(history) > 1 else history[-1], history[-1]))
-    weights = weights or [1.0] * len(lines)
-    first_line: dict[tuple[str, str], str] = {}
-    for pair, (span_id, _, _) in zip(in_force, lines):
-        if pair is not None:
-            first_line.setdefault(change_key(pair[1]), span_id)
-    reach = [pair is not None and (pair[1].glide == "next" or (pair[1].glide == "line" and first_line[change_key(pair[1])] == line[0]))
-             for pair, line in zip(in_force, lines)]
-    totals: dict[tuple[str, str], float] = {}
-    for pair, glides, weight in zip(in_force, reach, weights):
-        if glides:
-            totals[change_key(pair[1])] = totals.get(change_key(pair[1]), 0) + weight
-    done: dict[tuple[str, str], float] = {}
-    projected = []
-    for pair, glides, weight in zip(in_force, reach, weights):
-        if pair is None:
-            projected.append(None)
-            continue
-        before, change = pair
-        if not glides:
-            projected.append(heard_effect(library, change.effect, change.strength))
-            continue
-        key = change_key(change)
-        so_far = done.get(key, 0)
-        done[key] = so_far + weight
-        effect, start, end = glide_ends(before, change)
-        projected.append(glided(library, effect, along(start, end, so_far / totals[key]),
-                                along(start, end, (so_far + weight) / totals[key])))
-    return projected
+        theirs = timeline.get(speaker, [])
+        history = [c for c in theirs if at is not None and position[c.span_id] <= at]
+        settled = [(bases or {}).get(speaker) or base_change(speaker, NO_EFFECT, 0), *(c for c in history if c.glide != "start")]
+        latest = history[-1] if history else None
+        if latest is not None and latest.glide == "start":
+            end = next((c for c in theirs if position[c.span_id] > position[latest.span_id] and c.glide != "start"), None)
+            found.append(InForce(settled[-1], end, latest))
+        elif len(history) > 1 and history[-2].glide == "start":
+            found.append(InForce(settled[-2], settled[-1], history[-2], ends=True))
+        else:
+            found.append(InForce(settled[-2] if len(settled) > 1 else settled[-1], settled[-1], None))
+    return found
 
 
 def change_key(change: VoiceChange) -> tuple[str, str]:
@@ -121,6 +161,19 @@ def line_effects(story: Story, library: EffectLibrary | None = None) -> dict[str
     return {span.id: effect for span, effect in zip(spans, projected) if effect}
 
 
+# The spoken lines after a glide start that a change could end it on, by span id: the start and the change it glides
+# from (what an end there offers first); and the starts nothing ends yet, as (speaker, span id).
+def glide_marks(story: Story) -> tuple[dict[str, InForce], set[tuple[str, str]]]:
+    spans = [span for row in story.attributed() for span in row.spans]
+    in_force = lines_in_force([s.id for s in spans], [(s.id, s.speaker, s.kind) for s in spans], story.voice_changes(),
+                              base_changes(story))
+    gliding = {span.id: force for span, force in zip(spans, in_force)
+               if force is not None and force.start is not None and not force.ends and force.start.span_id != span.id}
+    starts = {change_key(c) for c in story.voice_changes() if c.glide == "start"}
+    ended = {change_key(force.start) for force in in_force if force is not None and force.start is not None and force.target is not None}
+    return gliding, starts - ended
+
+
 # Each spoken line's overlay as heard, by span id; overlays on narration, on lines gone from the script, or whose effect
 # is gone from the library are left out.
 def line_overlays(story: Story, library: EffectLibrary | None = None) -> dict[str, HeardEffect]:
@@ -175,6 +228,8 @@ def set_voice_change(story: Story, span_id: str, speaker: str, effect: str, stre
         raise ValueError(f"{speaker} isn't in the cast. Pick one of: {', '.join(speakers)}.")
     if glide not in GLIDES:
         raise ValueError(f"There's no glide called {glide}. Pick one from the list: {', '.join(GLIDES.values())}.")
+    if glide == "start":
+        effect, strength = NO_EFFECT, 0
     problem = change_problem(library or load_library(), effect, strength)
     if problem:
         raise ValueError(problem)

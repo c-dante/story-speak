@@ -85,6 +85,31 @@ document.addEventListener("toggle", (event) => {
 document.addEventListener("DOMContentLoaded", applyRemembered);
 document.addEventListener("htmx:afterSwap", applyRemembered);
 
+// A card marked data-collapse (a cast member) folds to its one-line header, remembered in this browser like data-remember.
+const collapseKey = (card) => `collapsed:${card.dataset.collapse}:${card.id}`;
+
+function setCollapsed(card, collapsed) {
+  card.classList.toggle("collapsed", collapsed);
+  try { localStorage.setItem(collapseKey(card), collapsed ? "1" : "0"); } catch {}
+}
+
+function toggleCollapsed(card) {
+  setCollapsed(card, !card.classList.contains("collapsed"));
+}
+
+function collapseAll(within, collapsed) {
+  document.querySelectorAll(`${within} [data-collapse][id]`).forEach((card) => setCollapsed(card, collapsed));
+}
+
+function applyCollapsed() {
+  document.querySelectorAll("[data-collapse][id]").forEach((card) => {
+    card.classList.toggle("collapsed", readRemembered(collapseKey(card)) === "1");
+  });
+}
+
+document.addEventListener("DOMContentLoaded", applyCollapsed);
+document.addEventListener("htmx:afterSwap", applyCollapsed);
+
 // An open dropdown menu closes when you click anywhere outside it.
 document.addEventListener("click", (event) => {
   document.querySelectorAll("details.menu[open]").forEach((menu) => {

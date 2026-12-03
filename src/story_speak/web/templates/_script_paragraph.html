@@ -15,6 +15,7 @@
   {% if row.paragraph in originals %}<details class="was" id="original-{{ row.paragraph }}"><summary>original</summary>{{ originals[row.paragraph] }}</details>{% endif %}
   {% for span in row.spans %}{{ line(name, span, speakers, effect=(line_effect|default({})).get(span.id), effects=effects|default([]),
                                      overlay=(line_overlay|default({})).get(span.id),
+                                     gliding=(line_glide|default({})).get(span.id), unended=unended_glides|default([]),
                                      changes=(changes_at|default({})).get(span.id, []),
                                      choices=(line_choices|default({})).get(span.id, []), narrator_name=narrator_name|default(none)) }}{% endfor %}
 </section>

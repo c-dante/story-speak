@@ -9,6 +9,7 @@ from story_speak.audio.effects import (
 )
 from story_speak.audio.processing import treated
 from story_speak.audio.voice_changes import base_change, projected_effects
+from story_speak.core.glides import ended_glides
 from story_speak.core.schema import EffectLibrary, HeardEffect, VoiceChange, VoiceEffect
 
 RATE = 24000
@@ -191,22 +192,45 @@ def test_a_voice_change_holds_for_its_speaker_from_its_line_until_their_next_cha
 
 
 # Catches a glide jumping instead of moving through the line, being shared across lines by count instead of by length,
-# not starting from the strength before it (0 on a new effect), a glide to none not fading the effect before it out, a
-# "line" glide set on someone else's line never happening, and a glide reaching past its line or the next change.
+# not starting from the strength before it (0 on a new effect), its ending line not gliding into the end's strength, a
+# glide to none not fading the effect before it out, a glide started on someone else's line never happening, a glide
+# reaching past its line or its end, and a glide nothing ends yet doing anything but hold the strength before it.
 def test_a_glide_moves_from_the_strength_before_it_across_its_reach():
     order = ["p0s0", "p1s0", "p2s0", "p3s0", "p4s0", "p5s0"]
     lines = [(f"p{n}s0", "Watson" if n == 1 else "Holmes", "dialogue") for n in range(6)]
     weights = [1, 1, 1, 3, 1, 1]
-    changes = [VoiceChange(paragraph=1, span_id="p1s0", speaker="Holmes", effect="size", strength=1, glide="next"),
-               VoiceChange(paragraph=4, span_id="p4s0", speaker="Holmes", glide="line")]
+    changes = [VoiceChange(paragraph=1, span_id="p1s0", speaker="Holmes", glide="start"),
+               VoiceChange(paragraph=4, span_id="p4s0", speaker="Holmes", effect="size", strength=1),
+               VoiceChange(paragraph=5, span_id="p5s0", speaker="Holmes", glide="line")]
     held = [VoiceChange(paragraph=2, span_id="p2s0", speaker="Holmes", effect="pitch", strength=1, glide="line")]
+    unended = [VoiceChange(paragraph=2, span_id="p2s0", speaker="Holmes", glide="start")]
+    base = {"Holmes": base_change("Holmes", "pitch", 0.5)}
 
     growing = projected_effects(order, lines, changes, LIBRARY, weights=weights)
-    rising = projected_effects(order, lines, held, LIBRARY, {"Holmes": base_change("Holmes", "pitch", 0.5)}, weights)
+    rising = projected_effects(order, lines, held, LIBRARY, base, weights)
+    waiting = projected_effects(order, lines, unended, LIBRARY, base, weights)
 
     ends = lambda effects: [(e.effect.name, e.strength, e.strength_end) if e else None for e in effects]
-    assert ends(growing) == [None, None, ("size", 0, 0.25), ("size", 0.25, 1), ("size", 1, 0), None]
+    assert ends(growing) == [None, None, ("size", 0, 0.2), ("size", 0.2, 0.8), ("size", 0.8, 1), ("size", 1, 0)]
     assert ends(rising) == [("pitch", 0.5, None), None, ("pitch", 0.5, 1), ("pitch", 1, None), ("pitch", 1, None), ("pitch", 1, None)]
+    assert ends(waiting) == [("pitch", 0.5, None), None, *[("pitch", 0.5, None)] * 4]
+
+
+# Catches an old until-the-next-change glide losing its strength or its reach when it becomes a start and an end: the
+# end landing on the next change's line instead of the last line before it, one reaching a single line not gliding over
+# it, or one on a line that's gone staying a glide.
+def test_old_glides_become_a_start_and_an_end_on_their_last_line():
+    lines = [(n, f"p{n}s0", "Watson" if n == 1 else "Holmes", "dialogue") for n in range(6)]
+    old = [VoiceChange(paragraph=1, span_id="p1s0", speaker="Holmes", effect="size", strength=0.8, glide="next"),
+           VoiceChange(paragraph=4, span_id="p4s0", speaker="Holmes", effect="pitch", strength=1, glide="next"),
+           VoiceChange(paragraph=5, span_id="p5s0", speaker="Holmes"),
+           VoiceChange(paragraph=9, span_id="p9s0", speaker="Holmes", effect="size", strength=1, glide="next")]
+
+    upgraded = ended_glides(old, lines)
+
+    assert [(c.span_id, c.effect, c.strength, c.glide) for c in upgraded] == [
+        ("p1s0", "", 0, "start"), ("p3s0", "size", 0.8, ""), ("p4s0", "pitch", 1, "line"), ("p5s0", "", 0, ""),
+        ("p9s0", "size", 1, "")]
 
 
 # Catches a glide rendering as a jump or not at all, its schedule running in the output's time instead of the source's

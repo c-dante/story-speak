@@ -1447,6 +1447,17 @@ def services_page(request: Request, story: str = ""):
                        services=[service_view(name) for name in SERVICES])
 
 
+SERVICE_LABELS = {"llama": "llama", "writer": "writer", "chatterbox": "TTS (chatterbox)"}
+assert set(SERVICE_LABELS) == set(SERVICES), "Give every service in services.SERVICES a label in SERVICE_LABELS."
+
+
+# The nav's Services chip: an icon for each service that's up or starting, polled by base.html.
+@app.get("/nav/services", response_class=HTMLResponse)
+def service_icons(request: Request):
+    states = {name: services.service(name).status() for name in SERVICES}
+    return render_page(request, "_service_icons.html", states=states, service_labels=SERVICE_LABELS)
+
+
 CONTEXT_SETTINGS = {"llama": "llm_context", "writer": "writer_context"}
 CONTEXT_SIZES = (4096, 8192, 12288, 16384, 24576, 32768, 49152, 65536)
 

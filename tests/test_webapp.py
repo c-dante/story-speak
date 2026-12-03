@@ -132,7 +132,7 @@ def test_a_speakers_color_stays_put_and_can_be_chosen(client):
     own = views.name_color("Holmes")
     story.write_cast(CAST.model_copy(update={"characters": [Character(name="Adler"), *CAST.characters]}))
 
-    assert f'<h3 style="color: {own}">Holmes</h3>' in http.get("/story/alpha/cast").text
+    assert f'<h3 style="color: {own}" title="Holmes">Holmes</h3>' in http.get("/story/alpha/cast").text
     chosen = http.post("/story/alpha/cast/Holmes/color", data={"color": "#1E90FF"})
     assert chosen.headers["hx-refresh"] == "true"
     assert story.cast().characters[1].color == "#1e90ff"
@@ -717,6 +717,23 @@ def test_a_base_effect_saves_on_the_cast_card_and_shows_on_the_script(client):
     assert (holmes.base_effect, holmes.base_strength) == ("aged", 0.5)
 
 
+# Catches a collapsed cast card losing its name, color, editable voice, line count or base effect chip, a save's note hiding in the
+# folded part, or settings left showing when it folds.
+def test_a_collapsed_cast_card_keeps_one_editable_row(client):
+    http, _ = client
+    card = {"voice": "built-in", "names": "", "description": "lean", "base_effect": "aged", "base_strength": "0.5"}
+
+    saved = http.post("/story/alpha/cast/Holmes", data=card).text
+    compact = saved.partition('<div class="row compact">')[2].partition("</div>")[0]
+
+    assert 'data-collapse="cast:alpha"' in saved and "toggleCollapsed" in compact
+    assert ">Holmes</h3>" in compact and 'type="color"' in compact and '<select name="voice"' in compact
+    assert 'class="subtext collapsed-only"' in compact and ">1 line</span>" in compact
+    assert "♪ aged 0.5" in compact and "Saved Holmes" in compact
+    assert '<div class="row expanded-only">\n      <label>Also called' in saved
+    assert 'class="row top expanded-only"' in saved and 'class="expanded-only" hx-preserve' in saved
+
+
 # Catches a chunk queued for a new take still offering ↻ to queue it again, not showing it's waiting, or its stop
 # button stopping some other job.
 def test_a_chunk_waiting_on_a_render_shows_it_and_offers_to_stop_that_job(client, monkeypatch):
@@ -838,6 +855,31 @@ def test_a_broken_take_shows_its_length_and_stays_current_once_accepted(client):
     assert broken == "broken" and ">too long</span>" in page and "window → widow" in page
     assert "Accepted chunk 1" in accepted.text and state() == "current"
     assert "accept as is" not in http.get("/story/alpha/chunks").text
+
+
+# Catches a glide start needing an effect, its later lines not offering to end it (or not opening on the strength it
+# glides from), a start nothing ends not being flagged, or an end not gliding the lines between and its own line into it.
+def test_a_glide_starts_on_one_line_and_is_ended_on_a_later_one(client):
+    http, work = client
+    story = Story(work / "alpha")
+    story.write_cast(CAST.model_copy(update={"characters": [CAST.characters[0].model_copy(update={"base_effect": "size", "base_strength": 0.2})]}))
+    for p in (2, 3):
+        story.save_attributed(attributed(p, line(f"p{p}s0", "dialogue", "Quite so, Watson.", "Holmes")))
+    line_of = lambda page, span: page.partition(f'id="line-{span}"')[2].partition('<div class="line')[0]
+
+    started = http.post("/story/alpha/script/p0s0/effect", data={"speaker": "Holmes", "effect": "kazoo", "glide": "start"})
+    open_glide = http.get("/story/alpha/script").text
+    ended = http.post("/story/alpha/script/p3s0/effect", data={"speaker": "Holmes", "effect": "size", "strength": "1", "glide": ""})
+    closed = http.get("/story/alpha/script").text
+
+    assert started.headers["HX-Refresh"] == "true"
+    assert "♪ Holmes → glide starts" in line_of(open_glide, "p0s0") and "glide not ended" in line_of(open_glide, "p0s0")
+    waiting = line_of(open_glide, "p2s0")
+    assert "♪ gliding from ¶ 0" in waiting and 'id="glide-end-p2s0"' in waiting and "♪ size 0.2<" in waiting
+    assert re.search(r'id="glide-end-p2s0".*?<option value="size"[^>]*selected.*?name="strength"[^>]*value="0.2"', waiting, re.S)
+    assert ended.headers["HX-Refresh"] == "true" and "glide not ended" not in closed
+    assert re.search(r"♪ size 0.2→[\d.]+<", line_of(closed, "p0s0")) and re.search(r"♪ size [\d.]+→[\d.]+<", line_of(closed, "p2s0"))
+    assert re.search(r"♪ size 0\.[\d]+→1<", line_of(closed, "p3s0")) and "gliding from" not in line_of(closed, "p3s0")
 
 
 # Catches a script voice change outdating chunks (a Chatterbox re-render), reaching the wrong speaker's chunks or ones
@@ -1129,13 +1171,15 @@ def test_changing_the_preview_delivery_keeps_the_typed_line(client):
     assert '<option selected>amused</option>' in preview
 
 
-# Catches Sample from script coming back empty with no word on why, before the chunk pass has run.
+# Catches Sample from script coming back empty with no word on why, before the chunk pass has run, or the preview's
+# effect picker getting its htmx attributes escaped, so trying an effect posts nowhere.
 def test_sampling_before_chunking_says_chunks_are_needed(client):
     http, _ = client
 
     preview = http.get("/story/alpha/cast/Holmes/sample", params={"pick": "random"}).text
 
     assert "needs chunks; run the chunk pass first" in preview
+    assert 'hx-post="/story/alpha/cast/Holmes/preview/heard" hx-trigger="change"' in preview and "&#34;" not in preview
 
 
 # Containers with hx-get and no hx-trigger: htmx then fetches on any click inside them, swapping away whatever you were
@@ -1841,6 +1885,21 @@ def test_a_services_context_is_picked_from_a_dropdown(client, monkeypatch):
     assert http.post("/services/llama/context", data={"context": "12345"}).status_code == 400
     assert http.post("/services/chatterbox/context", data={"context": "16384"}).status_code == 404
     assert 'name="context"' not in http.get("/services/chatterbox").text
+
+
+# Catches a stopped service showing an icon under the Services chip, a running or starting one missing, or the chip
+# never asking for them.
+def test_the_services_chip_shows_an_icon_for_each_service_that_is_up(client, monkeypatch):
+    http, _ = client
+    states = {"llama": "running", "writer": "stopped", "chatterbox": "starting"}
+    monkeypatch.setattr(webapp.services, "service", lambda name: types.SimpleNamespace(status=lambda: states[name]))
+
+    icons = http.get("/nav/services").text
+
+    assert 'class="service running" role="img" aria-label="llama running"' in icons
+    assert 'class="service starting" role="img" aria-label="TTS (chatterbox) starting"' in icons
+    assert "writer" not in icons
+    assert 'hx-get="/nav/services"' in http.get("/stories").text
 
 
 # Catches clearing unused takes removing a take a chunk still plays or leaving the old take's render record behind,

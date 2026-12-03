@@ -130,13 +130,14 @@
 
 {# How a voice change arrives, when it glides. #}
 {% macro glide_text(change) %}{{ " (" ~ glides[change.glide] ~ ")" if change.glide }}{% endmacro %}
+{% macro change_text(change) %}{{ "glide starts" if change.glide == "start" else effect_text(change.effect, change.strength) ~ glide_text(change) }}{% endmacro %}
 
 
 {# A strength slider from low to high with its value shown beside it; attrs go on the slider (an hx-post on change). #}
 {% macro strength_slider(name, value, low, high, attrs="", label="strength") %}
 <label class="inline strength" title="0 is no effect, 1 the effect as built, more exaggerates it up to the effect's max; a ± effect runs below 0, the other way">{{ label }}
   <input type="range" name="{{ name }}" min="{{ low }}" max="{{ high }}" step="0.025" value="{{ '%g'|format(value) }}"
-         oninput="this.nextElementSibling.value = this.value" {{ attrs }}><output>{{ '%g'|format(value) }}</output></label>
+         oninput="this.nextElementSibling.value = this.value" {{ attrs|safe }}><output>{{ '%g'|format(value) }}</output></label>
 {%- endmacro %}
 
 
@@ -145,7 +146,7 @@
 {% macro effect_picker(effects, effect, strength, prefix="", attrs="") %}
 {% set chosen = effects|selectattr("name", "equalto", effect)|first %}
 <span class="effect-picker">
-<select name="{{ prefix }}effect" title="A voice effect from the Effects page; none is the voice as rendered" onchange="fitStrength(this)" {{ attrs }}>
+<select name="{{ prefix }}effect" title="A voice effect from the Effects page; none is the voice as rendered" onchange="fitStrength(this)" {{ attrs|safe }}>
   <option value="" data-low="0" data-high="1" {{ 'selected' if not effect }}>none</option>
   {% for e in effects %}<option value="{{ e.name }}" title="{{ e.description }}" data-low="{{ -e.max_strength if e.signed else 0 }}"
           data-high="{{ e.max_strength }}" {{ 'selected' if e.name == effect }}>{{ e.name }}{{ " ±" if e.signed }}</option>{% endfor %}
@@ -167,7 +168,8 @@
 
 
 {# One script line; its left side (skip, speaker, delivery) saves as soon as any of them changes. #}
-{% macro line(name, span, speakers, note=none, effect=none, changes=[], choices=[], narrator_name=none, effects=[], overlay=none) %}
+{% macro line(name, span, speakers, note=none, effect=none, changes=[], choices=[], narrator_name=none, effects=[], overlay=none,
+              gliding=none, unended=[]) %}
 <div class="line{{ ' review' if span.needs_review }}" id="line-{{ span.id }}">
   <form class="who" id="line-edit-{{ span.id }}" hx-post="/story/{{ name|urlencode }}/script/{{ span.id }}" hx-trigger="change"
         hx-target="#line-{{ span.id }}" hx-swap="outerHTML">
@@ -186,9 +188,18 @@
     </div>
   </form>
   <div class="what">{% set sound_url = "/story/" ~ name|urlencode ~ "/script/" ~ span.id ~ "/sound" %}
-    {% for change in changes %}<span class="badge effect-change" title="From this line on, {{ change.speaker }}'s lines are heard {{ 'through ' ~ change.effect if change.effect else 'as rendered' }}, until their next change">♪ {{ speaker_label(change.speaker, narrator_name) }} → {{ effect_text(change.effect, change.strength) }}{{ glide_text(change) }}
+    {% for change in changes %}<span class="badge effect-change" title="{{ 'From this line, ' ~ change.speaker ~ '\'s lines glide from the strength before toward their next change, which ends the glide' if change.glide == 'start' else 'From this line on, ' ~ change.speaker ~ '\'s lines are heard ' ~ ('through ' ~ change.effect if change.effect else 'as rendered') ~ ', until their next change' }}">♪ {{ speaker_label(change.speaker, narrator_name) }} → {{ change_text(change) }}
       <button class="badge-x" title="Remove this voice change" hx-post="/story/{{ name|urlencode }}/script/{{ span.id }}/effect"
-              hx-vals='{{ {"speaker": change.speaker, "remove": "1"}|tojson }}' hx-target="#effect-note-{{ span.id }}">×</button></span>{% endfor %}
+              hx-vals='{{ {"speaker": change.speaker, "remove": "1"}|tojson }}' hx-target="#effect-note-{{ span.id }}">×</button></span>
+      {%- if (change.speaker, change.span_id) in unended %} <span class="badge warn" title="Nothing ends this glide yet, so {{ change.speaker }} holds the strength before it; use End glide here on a later line of theirs">glide not ended</span>{% endif %}{% endfor %}
+    {% if gliding %}{% set from = gliding.before %}<span class="badge effect-change" title="{{ span.speaker }} is gliding from their glide start on ¶ {{ gliding.start.paragraph }}{{ '' if gliding.target else '; nothing ends it yet' }}">♪ gliding from ¶ {{ gliding.start.paragraph }}</span>
+    <details class="line-tool"><summary title="End {{ span.speaker }}'s glide on this line: their lines from the start through this one glide to the strength you pick, reaching it as this line ends; it holds after that">End glide here</summary>
+      <form id="glide-end-{{ span.id }}" hx-post="/story/{{ name|urlencode }}/script/{{ span.id }}/effect" hx-target="#effect-note-{{ span.id }}">
+        <input type="hidden" name="speaker" value="{{ span.speaker }}"><input type="hidden" name="glide" value="">
+        {{ effect_picker(effects, from.effect, from.strength|round(3) if from.effect else 1) }}
+        <button class="small">End glide</button>
+      </form>
+    </details>{% endif %}
     {% set overlay_url = "/story/" ~ name|urlencode ~ "/script/" ~ span.id ~ "/overlay" %}
     {% if overlay %}<span class="badge effect-change" title="Laid over this line only, after {{ span.speaker }}'s voice effect: a scene or inner voice, not carried on">+ {{ effect_text(overlay.effect.name, overlay.strength) }} on this line
       <button class="badge-x" title="Remove this line's overlay" hx-post="{{ overlay_url }}" hx-vals='{"remove": "1"}'
@@ -198,7 +209,7 @@
       <form id="effect-set-{{ span.id }}" hx-post="/story/{{ name|urlencode }}/script/{{ span.id }}/effect" hx-target="#effect-note-{{ span.id }}">
         <select name="speaker" title="Whose voice changes">{% for s in speakers %}<option value="{{ s }}"{{ ' selected' if s == span.speaker }}>{{ speaker_label(s, narrator_name) }}</option>{% endfor %}</select>
         {{ effect_picker(effects, effect.effect.name if effect else "", effect.strength|round(3) if effect else 1) }}
-        <select name="glide" title="At once from this line, or gliding there from the strength before: over their first line from here, or across every line of theirs until their next change. Gliding on from another effect starts it from 0; gliding to none fades the one before out">
+        <select name="glide" title="At once from this line, or gliding there from the strength before over their first line from here. Starting a glide needs no effect: their later lines offer End glide here, where you pick what it glides to. Gliding on from another effect starts it from 0; gliding to none fades the one before out">
           {% for key, label in glides.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
         <button class="small">Set</button>
         <span class="muted">none goes back to the voice as rendered; the narrator's change only reaches lines they speak, not narration</span>
@@ -318,24 +329,37 @@
   {%- else %}{{ media_url(clip) }}{% endif %}"></audio>{% endmacro %}
 
 {% macro speaker_card(name, card, note=none) %}
-<section class="card speaker">
+<section class="card speaker" id="card-{{ card.name|dom_id }}" data-collapse="cast:{{ name }}">
   <form id="speaker-{{ card.name|dom_id }}" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}" hx-target="closest section" hx-swap="outerHTML"
         hx-trigger="submit, change from:find select[name$=voice]">
     {% set base_effect %}<span class="inline" title="The voice effect {{ 'their spoken lines start' if card.narrator else 'they start' }} with. A ♪ change on the Script tab replaces it from that line on; it doesn't add to it.">Base effect
       {{ effect_picker(card.effects, card.base_effect, card.base_strength, prefix="base_") }}</span>{% endset %}
-    <div class="row">
+    <div class="row compact">
+      <button type="button" class="icon collapse-toggle" onclick="toggleCollapsed(this.closest('[data-collapse]'))"
+              title="Show or hide {{ card.name }}'s settings, clips and preview" aria-label="Show or hide {{ card.name }}'s settings"></button>
       {% if card.name_color %}<details class="rename"><summary class="icon" title="Rename {{ card.name }}; their script lines and voice changes follow">✎</summary>
         <input name="new_name" value="{{ card.name }}" aria-label="{{ card.name }}'s new name"
                onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.nextElementSibling.click(); }">
         <button type="button" class="small" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}/rename" hx-params="new_name"
-                hx-include="previous [name=new_name]" hx-target="#cast-list" hx-swap="innerHTML">Rename</button></details>{% endif %}
-      <h3 style="color: {{ card.color }}">{{ card.name }}</h3>
+                hx-include="previous [name=new_name]" hx-target="#cast-list" hx-swap="innerHTML">Rename</button></details>
+      {% else %}<span class="rename-spacer" aria-hidden="true"></span>{% endif %}
       {% if card.name_color %}<span class="inline color-pick">
         <input type="color" name="color" value="{{ card.chosen_color or card.name_color }}" aria-label="{{ card.name }}'s color"
                title="{{ card.name }}'s color on every page{{ '' if card.chosen_color else '; picked from their name until you choose one' }}"
                hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}/color" hx-trigger="change" hx-params="color"
-               hx-target="#color-note-{{ card.name|dom_id }}" hx-swap="innerHTML">
-        <span id="color-note-{{ card.name|dom_id }}"></span></span>{% endif %}
+               hx-target="#color-note-{{ card.name|dom_id }}" hx-swap="innerHTML"></span>
+      {% else %}<span class="color-spacer" aria-hidden="true"></span>{% endif %}
+      <h3 style="color: {{ card.color }}" title="{{ card.name }}">{{ card.name }}</h3>
+      <span class="voice-stack">
+        <label>{{ 'Narration voice' if card.narrator else 'Voice' }} <select name="voice" id="voice-{{ card.name|dom_id }}">{{ voice_options(card.voices, card.voice, card.profiles, card.voice_users) }}</select>
+          <span class="expanded-only">{{ voice_profile_line(card.profiles.get(card.voice)) }}</span></label>
+        <span class="subtext collapsed-only"><span class="muted" title="Lines {{ card.name }} has in the main story's script, skipped lines left out">{{ card.lines }} line{{ 's' if card.lines != 1 }}</span>
+          {%- if card.base_effect and card.base_strength %} <span class="badge" title="{{ card.name }}'s base effect{{ ', on the lines they speak' if card.narrator }}">♪ {{ effect_text(card.base_effect, card.base_strength) }}</span>{% endif %}</span>
+      </span>
+      {% if card.name_color %}<span id="color-note-{{ card.name|dom_id }}"></span>{% endif %}
+      {{ note_line(note) }}
+    </div>
+    <div class="row expanded-only">
       <label>{{ 'Who the narrator is' if card.narrator else 'Also called' }} <input name="names" value="{{ card.names }}"></label>
       <label class="grow">Description <input name="description" value="{{ card.description }}"
         {% if card.narrator %}placeholder="Who the narrator is as a character, for a first-person story"{% endif %}></label>
@@ -345,40 +369,35 @@
               {% if card.description %}hx-confirm="Replace {{ card.name }}'s description with one llama writes from the story?"{% endif %}
               title="Llama writes the description from the chapter summaries, their lines and the paragraphs they're in; llama has to be running">✦ Describe</button>{% endif %}
     </div>
-    <div class="row voice-row">
-      <label>{{ 'Narration voice' if card.narrator else 'Voice' }} <select name="voice" id="voice-{{ card.name|dom_id }}">{{ voice_options(card.voices, card.voice, card.profiles, card.voice_users) }}</select>
-        {{ voice_profile_line(card.profiles.get(card.voice)) }}</label>
-      {{ base_effect if not card.narrator }}
-    </div>
+    {% if not card.narrator %}<div class="row voice-row expanded-only">{{ base_effect }}</div>{% endif %}
     {% if card.narrator %}
-    <div class="row voice-row">
+    <div class="row voice-row expanded-only">
       <label title="The voice for the narrator's own quoted lines">Speaking voice <select name="dialogue_voice" id="dialogue-voice-{{ card.name|dom_id }}">
         {{ voice_options([same_voice] + card.voices[1:], card.dialogue_voice, card.profiles, card.voice_users) }}
       </select>{{ voice_profile_line(card.profiles.get(card.dialogue_voice)) }}</label>
       {{ base_effect }}
     </div>
     {% endif %}
-    <div class="row" title="Blank uses the story's value, shown greyed out">
+    <div class="row expanded-only" title="Blank uses the story's value, shown greyed out">
       <span class="head">Chatterbox</span>
       {% for field, label, step in [("temperature", "Temperature", "0.05"), ("top_p", "Top-p", "0.01"), ("top_k", "Top-k", "1"), ("repetition_penalty", "Repetition penalty", "0.05")] %}
       {% set own = card.sampling[field] %}
       <label>{{ label }} <input type="number" class="narrow" name="{{ field }}" step="{{ step }}" value="{{ own if own is not none else '' }}" placeholder="{{ card.story_sampling[field] }}"></label>
       {% endfor %}
     </div>
-    <div class="row">
+    <div class="row expanded-only">
       <button class="primary">Save</button>
       {% if not card.narrator %}
       <label class="inline" title="Merging into the narrator makes {{ card.name }} the first-person narrator">into <select name="into">{% for other in card.others %}<option>{{ other }}</option>{% endfor %}</select></label>
       <button type="button" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}/merge" hx-target="#cast-list" hx-swap="innerHTML" hx-confirm="Merge {{ card.name }} into the speaker you picked? Their names become aliases and their script lines move over.">Merge</button>
       <button type="button" class="danger" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}/delete" hx-target="#cast-list" hx-swap="innerHTML" hx-confirm="Delete {{ card.name }} from the cast?">Delete</button>
       {% endif %}
-      {{ note_line(note) }}
     </div>
   </form>
   {% set fx = card.clip_effect %}
   {% set through %}{% if fx %} <span class="badge" title="Played through the base effect as saved; Save after changing it to hear the new one{{ '. A narrator\'s base effect only reaches the lines they speak, not narration' if card.narrator }}">through {{ effect_text(fx.name, fx.strength) }}{{ ' · spoken lines' if card.narrator }}</span>{% endif %}{% endset %}
   {% set clips_fx = fx if not card.narrator or card.dialogue_voice == same_voice else none %}
-  <div class="row top">
+  <div class="row top expanded-only">
     <div>
       <div class="head">Clips{{ through if clips_fx }}</div>
       {% for clip in card.clips %}<div class="clip"><span class="badge">{{ clip.stem }}</span>{{ clip_audio(name, clip, clips_fx) }}</div>
@@ -406,14 +425,14 @@
       <div class="head" title="Set on the Script tab: from each line on, {{ card.name }}'s lines go through the effect until the next change">Voice changes</div>
       {% for item in card.voice_changes %}{% set c = item.change %}
       <div><a href="/story/{{ name|urlencode }}/script?at={{ c.paragraph }}#line-{{ c.span_id }}" title="Open this line on the Script tab">¶ {{ c.paragraph }} · {{ c.span_id }}</a>
-        → {{ effect_text(c.effect, c.strength) }}{{ glide_text(c) }}
+        → {{ change_text(c) }}
         {% if item.missing %}<span class="badge warn" title="No effect by this name on the Effects page, so the change does nothing; make it again or pick another">effect gone</span>{% endif %}
         {% if item.gone %}<span class="badge warn" title="This line isn't in the script any more, so the change does nothing; set it again on the Script tab">line gone</span>{% endif %}</div>
       {% endfor %}
     </div>
     {% endif %}
   </div>
-  <details id="preview-{{ card.name|dom_id }}" hx-preserve><summary>Preview</summary>{{ preview_form(name, card.name, card.preview) }}</details>
+  <details id="preview-{{ card.name|dom_id }}" class="expanded-only" hx-preserve><summary>Preview</summary>{{ preview_form(name, card.name, card.preview) }}</details>
 </section>
 {% endmacro %}
 

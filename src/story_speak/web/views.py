@@ -16,7 +16,7 @@ from story_speak.text.chapters import ChapterRange, chapter_of, chapter_ranges, 
 from story_speak.core.util import format_numbers
 from story_speak.runtime.jobs import Job, JobRunner, remaining_seconds
 from story_speak.audio.effects import effect_named, heard_effect, load_library, strength_problem
-from story_speak.audio.voice_changes import chunk_effects, chunk_overlays, line_effects, line_overlays
+from story_speak.audio.voice_changes import chunk_effects, chunk_overlays, glide_marks, line_effects, line_overlays
 from story_speak.audio.render import assemble, heard, speak, chunk_states, format_chunk_numbers, parse_parts, part_name, respell
 from story_speak.cast.reviews import REVIEWS, StoryFiles
 from story_speak.core.schema import (
@@ -375,7 +375,9 @@ def script_line_marks(story: Story) -> dict:
     for change in story.voice_changes():
         changes_at.setdefault(change.span_id, []).append(change)
     library = load_library()
+    gliding, unended = glide_marks(story)
     return {"line_effect": line_effects(story, library), "line_overlay": line_overlays(story, library),
+            "line_glide": gliding, "unended_glides": unended,
             "changes_at": changes_at, "line_choices": speaker_choices(story),
             "effects": library.effects, "narrator_name": narrator_name(cast_of(story))}
 
@@ -599,6 +601,9 @@ def preview_heard(story: Story, source: Path, effect: str, strength: float) -> P
 
 
 # Where each speaker has lines: the story itself, then each of its branches by title, as (label, count, tab link).
+MAIN_STORY = "main story"
+
+
 def lines_by_story(story: Story) -> dict[str, list[tuple[str, int, str]]]:
     def walk(folder: Story, label: str):
         yield folder, label
@@ -606,7 +611,7 @@ def lines_by_story(story: Story) -> dict[str, list[tuple[str, int, str]]]:
             yield from walk(branch, branch.info().title)
 
     where: dict[str, list[tuple[str, int, str]]] = {}
-    for owner, label in walk(story, "main story"):
+    for owner, label in walk(story, MAIN_STORY):
         counts = Counter(s.speaker for row in owner.attributed() for s in row.spans if s.action != "drop")
         for speaker, count in counts.items():
             where.setdefault(speaker, []).append((label, count, f"/story/{quote(owner.name)}/script?q={quote(speaker)}"))
@@ -682,7 +687,7 @@ def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], wh
         "voice_users": voice_users(cast, speaker),
         "clips": sorted(folder.glob("*.wav")) if folder and folder.is_dir() else [], "folder": folder,
         "speaking_clips": sorted(speaking_folder.glob("*.wav")) if speaking_folder and speaking_folder.is_dir() else [],
-        "needs": needs, "where": where or [], "voice_changes": voice_changes_of(story, speaker, effects),
+        "needs": needs, "where": where or [], "lines": next((n for label, n, _ in where or [] if label == MAIN_STORY), 0), "voice_changes": voice_changes_of(story, speaker, effects),
         "sampling": entry.sampling, "story_sampling": story.render_settings().sampling,
         "others": [NARRATOR, *(c.name for c in cast.characters if c.name != speaker)],
         "preview": preview_sample(story, cast, speaker, own.most_common(1)[0][0] if own else "neutral", usual_kind(speaker)),

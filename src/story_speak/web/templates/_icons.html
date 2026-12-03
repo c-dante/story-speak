@@ -6,6 +6,9 @@
   "effects": '<path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2M21 12h0"/>',
   "profiling":'<path d="M3 12h4l3 7 4-14 3 7h4"/>',
   "databases": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  "settings": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  "llama": '<path d="M4 5h16v11H9l-4 4v-4H4z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/>',
+  "writer": '<path d="M16 3l5 5L9 20H4v-5z"/><path d="M13 6l5 5"/>',
+  "chatterbox": '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+  "settings":'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 } %}
 {% macro icon(name) %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ glyphs[name]|safe }}</svg>{% endmacro %}
