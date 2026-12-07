@@ -261,11 +261,12 @@ def run_cast(args):
     found, narrator_names = [], []
     windows = cast_windows(segments)
     texts = ["\n\n".join(row.text for row in window) for window in windows]
+    clean_of = story.paragraph_map()["clean_of"]
     for i, (window, text) in enumerate(zip(windows, texts)):
         progress("Cast window", i + 1, len(windows))
         with timer(f"Cast window {i + 1}/{len(windows)}"):
             result = client.complete_json(style.system, cast_prompt(text, merge_cast(found)), style.schema)
-        found += speaking_characters(result["characters"], [s.text for row in window for s in row.spans if s.kind == "dialogue"])
+        found += [c | {"paragraph": clean_of[c["paragraph"]]} for c in speaking_characters(result["characters"], window)]
         narrator_names.append(result["narrator_name"])
     library = os.path.relpath(args.voices.resolve(), story.work.resolve())
     cast = build_cast(found, library, style, "\n\n".join(texts))

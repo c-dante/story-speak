@@ -48,12 +48,17 @@ class TransformSpec:
     live: Callable[[dict[str, float], int], Live] | None = None
 
 
+# Rubber Band's R3 engine flag, passed through detector (default 0) since ffmpeg ORs all option fields; R2 sounds tinny.
+RUBBERBAND_FINER = "detector=536870912"
+
+
 def _rubberband(formant: str) -> Callable[[dict[str, float], str], str]:
-    return lambda v, _: f"rubberband=pitch={2 ** (v['semitones'] / 12):.5f}:formant={formant}:pitchq=consistency" if v["semitones"] else ""
+    return lambda v, _: (f"rubberband=pitch={2 ** (v['semitones'] / 12):.5f}:formant={formant}:pitchq=consistency:{RUBBERBAND_FINER}"
+                         if v["semitones"] else "")
 
 
 def _live_rubberband(formant: str) -> Callable[[dict[str, float], int], Live]:
-    return lambda v, _: Live("rubberband", f"formant={formant}:pitchq=consistency", {"pitch": 2 ** (v["semitones"] / 12)})
+    return lambda v, _: Live("rubberband", f"formant={formant}:pitchq=consistency:{RUBBERBAND_FINER}", {"pitch": 2 ** (v["semitones"] / 12)})
 
 
 def _reverb(v: dict[str, float], _: str) -> str:
@@ -136,12 +141,12 @@ def step(transform: Transform, **params: float) -> EffectStep:
 
 
 BUILT_IN = [
-    VoiceEffect(name="pitch", signed=True, steps=[step("pitch", semitones=12)],
-                description="Higher (up to an octave at 1) or lower (at -1), the voice itself unchanged."),
+    VoiceEffect(name="pitch", signed=True, steps=[step("pitch_formant", semitones=6), step("low_shelf", hz=200, gain_db=-12)],
+                description="Higher and lighter (half an octave at 1) or lower and rumblier (at -1)."),
     VoiceEffect(name="size", signed=True, description=(
-        "Bigger at 1: an octave down with the formants, slower, booming, in a room. Smaller at -1: up, quicker and thin."),
-        steps=[step("pitch_formant", semitones=-12), step("tempo", percent=-12), step("low_shelf", hz=250, gain_db=9),
-               step("reverb", room_ms=37, amount=0.15)]),
+        "Bigger at 1: half an octave down, slower, booming deep bass, in a room. Smaller at -1: up, quicker and thin."),
+        steps=[step("pitch_formant", semitones=-6), step("tempo", percent=-12), step("low_shelf", hz=250, gain_db=12),
+               step("low_shelf", hz=100, gain_db=6), step("reverb", room_ms=37, amount=0.15)]),
     VoiceEffect(name="aged", description="Older and frailer: lower, slower, with a tremble.",
                 steps=[step("pitch", semitones=-2), step("tempo", percent=-10), step("vibrato", rate_hz=5.5, depth=0.3),
                        step("tremolo", rate_hz=4, depth=0.15)]),

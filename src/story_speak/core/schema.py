@@ -151,6 +151,7 @@ class Character(Record):
     base_effect: str = NO_EFFECT
     base_strength: float = Field(default=0, ge=-MAX_STRENGTH, le=MAX_STRENGTH)
     color: str | None = Field(default=None, pattern=r"^#[0-9a-f]{6}$", exclude_if=lambda color: color is None)
+    found_in: int | None = Field(default=None, exclude_if=lambda paragraph: paragraph is None)
 
 
 # A first-person narrator can speak their quoted lines in dialogue_voice; None speaks them in the narration voice.

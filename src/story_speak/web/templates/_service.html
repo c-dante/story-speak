@@ -1,7 +1,8 @@
-<section class="card" id="service-{{ service.name }}" hx-get="/services/{{ service.name }}"
+{% from "_icons.html" import icon %}
+<section class="card service-card {{ service.name }}" id="service-{{ service.name }}" hx-get="/services/{{ service.name }}"
          hx-trigger="state-changed from:body{{ ', every 2s' if service.status == 'starting' }}" hx-swap="morph:outerHTML">
   <div class="row">
-    <h3>{{ service.name }}</h3>
+    <h3>{{ icon(service.name) }} {{ service.name }}</h3>
     {% if service.status == "starting" %}
     <span class="badge rendering" title="The process is up but its model isn't answering yet; the log below shows what it's doing">starting · loading the model, {{ service.starting_for }}</span>
     {% else %}

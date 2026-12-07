@@ -158,7 +158,10 @@ def name_narrator(cast: Cast, name: str) -> Cast:
 # who are this narrator are left out, the rest are added, and characters only this story has stay as they are.
 def copy_cast(cast: Cast | None, source: Cast, voice_library: str) -> Cast:
     if cast is None:
-        return source.model_copy(deep=True, update={"voice_library": voice_library})
+        return source.model_copy(deep=True, update={
+            "voice_library": voice_library,
+            "characters": [c.model_copy(deep=True, update={"found_in": None}) for c in source.characters],
+        })
     cast = cast.model_copy(deep=True, update={"voice_library": voice_library})
     narrator_names = {n.lower() for n in cast.narrator.names}
     cast.narrator = source.narrator.model_copy(deep=True, update={
@@ -171,7 +174,7 @@ def copy_cast(cast: Cast | None, source: Cast, voice_library: str) -> Cast:
             continue
         match = next((c for c in (goes_by(cast, n) for n in names) if c), None)
         if match is None:
-            cast.characters.append(incoming.model_copy(deep=True))
+            cast.characters.append(incoming.model_copy(deep=True, update={"found_in": None}))
             continue
         match.aliases = _unique([*match.aliases, *names], exclude=match.name)
         match.description = incoming.description or match.description

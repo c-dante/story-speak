@@ -34,9 +34,15 @@ form.search input { flex: 1; max-width: 480px; }
 .top .global a.active { background: var(--accent); color: #fff; }
 .top .global a { position: relative; }
 .top .global a:has(.service.running) { box-shadow: inset 0 0 0 2px #16a34a; }
-.service-icons { position: absolute; top: calc(100% - 6px); left: 0; right: 0; display: flex; justify-content: center; gap: 2px; }
-.service-icons .service { display: flex; padding: 0 2px; background: var(--panel); border-radius: 4px; }
-.service-icons .icon { width: 12px; height: 12px; }
+.service-icons { position: absolute; top: calc(100% - 9px); left: 0; right: 0; display: flex; justify-content: center; gap: 3px; }
+.service-icons .service { display: flex; padding: 1px 3px; background: var(--panel); border-radius: 5px; }
+.service-icons .icon { width: 16px; height: 16px; }
+.service-card.llama { --tone: #d97706; }
+.service-card.writer { --tone: #7c3aed; }
+.service-card.chatterbox { --tone: #0891b2; }
+.service-card { border-color: var(--tone); border-left-width: 4px; }
+.service-card h3 { display: flex; align-items: center; gap: 6px; color: var(--tone); }
+.service-card h3 .icon { width: 20px; height: 20px; }
 .service-icons .service.running { color: #16a34a; }
 .service-icons .service.starting { color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }

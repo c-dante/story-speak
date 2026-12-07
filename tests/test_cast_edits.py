@@ -87,11 +87,13 @@ def test_a_bad_sampling_value_names_the_field_and_its_range():
 
 
 # Catches part two losing its own characters or its script's speaker names when part one's cast is copied over it:
-# matches keep part two's name and take part one's voice and settings, the rest of part one is added.
+# matches keep part two's name and take part one's voice and settings, the rest of part one is added without part one's
+# paragraph numbers.
 def test_copying_a_cast_matches_by_any_name_keeps_unmatched_and_adds_the_rest():
     part_one = CAST.model_copy(update={"characters": [
         *CAST.characters,
-        Character(name="Mrs. Hudson", description="the landlady", voice="gravel", sampling=SamplingOverride(temperature=0.6)),
+        Character(name="Mrs. Hudson", description="the landlady", voice="gravel", sampling=SamplingOverride(temperature=0.6),
+                  found_in=12),
     ]})
     part_two = Cast.model_validate({
         "voice_library": "../voices",
@@ -109,6 +111,7 @@ def test_copying_a_cast_matches_by_any_name_keeps_unmatched_and_adds_the_rest():
     adler, lestrade, hudson = cast.characters
     assert (adler.name, adler.aliases, adler.voice, adler.description) == ("Adler", ["Irene"], "bright-alto", "an old acquaintance")
     assert lestrade.voice == "soft"
-    assert (hudson.name, hudson.voice, hudson.sampling.temperature) == ("Mrs. Hudson", "gravel", 0.6)
+    assert (hudson.name, hudson.voice, hudson.sampling.temperature, hudson.found_in) == ("Mrs. Hudson", "gravel", 0.6, None)
     assert "Watson" not in [c.name for c in cast.characters]
-    assert copy_cast(None, part_one, "x").characters == part_one.characters
+    fresh = copy_cast(None, part_one, "x").characters
+    assert [c.model_copy(update={"found_in": None}) for c in part_one.characters] == fresh

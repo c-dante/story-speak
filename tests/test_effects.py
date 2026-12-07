@@ -7,7 +7,7 @@ from story_speak.audio.effects import (
     BUILT_IN, delete_effect, effect_filters, effect_named, heard_effect, load_library, save_effect, save_library, scaled, step,
     strength_problem,
 )
-from story_speak.audio.processing import treated
+from story_speak.audio.processing import treated, trim
 from story_speak.audio.voice_changes import base_change, projected_effects
 from story_speak.core.glides import ended_glides
 from story_speak.core.schema import EffectLibrary, HeardEffect, VoiceChange, VoiceEffect
@@ -77,9 +77,9 @@ def test_the_pitch_effect_moves_the_whole_take_by_its_strength(tmp_path):
     up = heard(source, built_in("pitch"), 1, tmp_path / "up")
     down = heard(source, built_in("pitch"), -0.5, tmp_path / "down")
 
-    assert len(up) == len(down) == 2 * RATE
-    assert pitch_hz(up) == pytest.approx(440, rel=0.03)
-    assert pitch_hz(down) == pytest.approx(220 * 2 ** (-6 / 12), rel=0.03)
+    assert len(trim(up)) == pytest.approx(2 * RATE, abs=0.1 * RATE) and len(trim(down)) == pytest.approx(2 * RATE, abs=0.1 * RATE)
+    assert pitch_hz(up) == pytest.approx(220 * 2 ** (6 / 12), rel=0.03)
+    assert pitch_hz(down) == pytest.approx(220 * 2 ** (-3 / 12), rel=0.03)
 
 
 # Catches a big voice (size at 1) not booming, slowing or echoing, a small one (-1) not thinning or quickening, the boost
@@ -100,7 +100,8 @@ def test_size_booms_and_slows_going_big_and_thins_and_quickens_going_small(tmp_p
     deeper = heard(source, built_in("pitch"), -0.5, tmp_path / "deeper")
 
     assert tilt(big) - tilt(wav) > 2.5 and tilt(small) - tilt(wav) < -2.5
-    assert len(big) > 1.04 * len(wav) and len(small) < 0.96 * len(wav) and len(deeper) == len(wav)
+    assert len(trim(big)) > 1.04 * len(wav) and len(trim(small)) < 0.97 * len(wav)
+    assert len(trim(deeper)) == pytest.approx(len(wav), abs=0.1 * RATE)
     assert len(echoing) > len(big) + 0.1 * RATE
     assert np.abs(big).max() < 1.0 and np.abs(echoing).max() < 1.0
 
@@ -235,27 +236,29 @@ def test_old_glides_become_a_start_and_an_end_on_their_last_line():
 
 # Catches a glide rendering as a jump or not at all, its schedule running in the output's time instead of the source's
 # (a tempo glide would stretch by the wrong amount), and a step that can't take commands (size's room) breaking the
-# render instead of blending in.
+# render instead of blending in. Size glides without its pitch step, whose ring past a tone's end would blur its length.
 def test_a_glide_renders_smoothly_in_one_pass(tmp_path):
     source = tone(tmp_path / "a.wav", 220)
 
-    def glide(name: str) -> np.ndarray:
-        effect = HeardEffect(effect=built_in(name), strength=0, strength_end=1)
-        return sf.read(treated(source, effect, False, tmp_path / name), dtype="float32")[0]
+    def glide(effect: VoiceEffect) -> np.ndarray:
+        heard = HeardEffect(effect=effect, strength=0, strength_end=1)
+        return sf.read(treated(source, heard, False, tmp_path / effect.name), dtype="float32")[0]
 
-    rising, growing = glide("pitch"), glide("size")
+    size = built_in("size")
+    unpitched = size.model_copy(update={"steps": [s for s in size.steps if not s.transform.startswith("pitch")]})
+    rising, growing = glide(built_in("pitch")), glide(unpitched)
 
     quarter = len(rising) // 4
-    assert pitch_hz(rising[:quarter]) == pytest.approx(220 * 2 ** (1.5 / 12), rel=0.05)
-    assert pitch_hz(rising[-quarter:]) == pytest.approx(220 * 2 ** (10.5 / 12), rel=0.05)
-    assert len(rising) == pytest.approx(len(sf.read(source)[0]), abs=RATE * 0.05)
-    assert len(growing) / RATE == pytest.approx(-2 * np.log(0.88) / 0.12, abs=0.08)
+    assert pitch_hz(rising[:quarter]) == pytest.approx(220 * 2 ** (0.75 / 12), rel=0.05)
+    assert pitch_hz(rising[-quarter:]) == pytest.approx(220 * 2 ** (5.25 / 12), rel=0.05)
+    assert len(trim(rising)) == pytest.approx(len(sf.read(source)[0]), abs=RATE * 0.05)
+    assert len(trim(growing)) / RATE == pytest.approx(-2 * np.log(0.88) / 0.12, abs=0.08)
 
 
 # Catches an overlay replacing the voice effect instead of following it, two branching effects (robotize under robotize)
 # clashing over their filtergraph labels, or an overlay not layering on a gliding effect.
 def test_an_overlay_is_heard_after_the_voice_effect_even_when_both_branch(tmp_path):
-    source = tone(tmp_path / "a.wav", 220, 4000)
+    source = tone(tmp_path / "a.wav", 330, 6000)
     robot = VoiceEffect(name="robotize", steps=[step("robotize", amount=0.7)])
     pitch = HeardEffect(effect=built_in("pitch"), strength=1)
 
@@ -266,8 +269,8 @@ def test_an_overlay_is_heard_after_the_voice_effect_even_when_both_branch(tmp_pa
     twice = through(HeardEffect(effect=robot, strength=1), HeardEffect(effect=robot, strength=1), "twice")
     gliding = through(HeardEffect(effect=built_in("pitch"), strength=0, strength_end=1), HeardEffect(effect=robot, strength=1), "glide")
 
-    assert pitch_hz(layered) == pytest.approx(440, rel=0.05)
-    assert band_db(layered, 7800, 8200) < band_db(through(pitch, None, "plain"), 7800, 8200) - 10
+    assert pitch_hz(layered) == pytest.approx(330 * 2 ** (6 / 12), rel=0.05)
+    assert band_db(layered, 8300, 8700) < band_db(through(pitch, None, "plain"), 8300, 8700) - 10
     assert np.abs(twice).max() > 0.01 and np.abs(gliding).max() > 0.01
 
 

@@ -155,7 +155,7 @@ def story_colors(name: str | None) -> dict[str, str]:
     if not name:
         return {}
     try:
-        return views.chosen_colors(views.cast_of(story_named(root(), name)))
+        return views.cast_colors(views.cast_of(story_named(root(), name)))
     except StoryError:
         return {}
 
@@ -481,9 +481,10 @@ def cast_context(story: Story) -> dict:
     chunks = views.chunks_of(story)
     where = views.lines_by_story(story)
     describing = queued_targets(runner, story.name, "describe")
+    first = views.first_appearances(story)
     return {
-        "cards": [views.speaker_card(story, cast, speaker, chunks, where.get(speaker)) | {"describing": speaker in describing}
-                  for speaker in views.speakers_of(cast)],
+        "cards": [views.speaker_card(story, cast, speaker, chunks, where.get(speaker), first.get(speaker))
+                  | {"describing": speaker in describing} for speaker in views.speakers_of(cast)],
         "library": voice_library(cast, story.work), "describing": bool(describing), "cast_sources": sources,
     }
 
@@ -527,7 +528,8 @@ def save_speaker(
     except ValueError as e:
         note = ("error", str(e))
     cast = story.cast()
-    card = views.speaker_card(story, cast, speaker, views.chunks_of(story), views.lines_by_story(story).get(speaker))
+    card = views.speaker_card(story, cast, speaker, views.chunks_of(story), views.lines_by_story(story).get(speaker),
+                              views.first_appearances(story).get(speaker))
     return render_page(request, "_card.html", name=name, card=card, note=note, pickers=views.voice_pickers(story, cast, speaker))
 
 

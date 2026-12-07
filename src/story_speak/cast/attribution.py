@@ -85,10 +85,17 @@ def _plain_words(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", "", text.lower()).split())
 
 
-# Keeps the characters whose quoted line is in the excerpt's dialogue, so people only talked about never join the cast.
-def speaking_characters(found: list[dict], dialogue: list[str]) -> list[dict]:
-    spoken = [_plain_words(text) for text in dialogue]
-    return [c for c in found if (line := _plain_words(c["line"])) and any(line in text for text in spoken)]
+# Keeps the characters whose quoted line is in the excerpt's dialogue, so people only talked about never join the cast,
+# each with the paragraph that line is in.
+def speaking_characters(found: list[dict], window: list[SegmentedParagraph]) -> list[dict]:
+    spoken = [(row.paragraph, _plain_words(s.text)) for row in window for s in row.spans if s.kind == "dialogue"]
+    kept = []
+    for character in found:
+        line = _plain_words(character["line"])
+        paragraph = next((p for p, text in spoken if line and line in text), None)
+        if paragraph is not None:
+            kept.append(character | {"paragraph": paragraph})
+    return kept
 
 
 # One cast window's request: the characters earlier windows found, so the same person keeps one name, then the excerpt.
@@ -112,7 +119,8 @@ def merge_cast(found: list[dict]) -> list[Character]:
         names = list(dict.fromkeys(n for n in names if n == _first_person(n)))
         if not names:
             continue
-        entry = merged.setdefault(names[0].lower(), Character(name=names[0], description=character["description"].strip()))
+        entry = merged.setdefault(names[0].lower(), Character(name=names[0], description=character["description"].strip(),
+                                                             found_in=character.get("paragraph")))
         known = {entry.name.lower(), *(a.lower() for a in entry.aliases)}
         entry.aliases += [n for n in names[1:] if n.lower() not in known]
         entry.description = entry.description or character["description"].strip()

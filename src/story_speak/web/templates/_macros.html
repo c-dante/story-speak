@@ -329,7 +329,8 @@
   {%- else %}{{ media_url(clip) }}{% endif %}"></audio>{% endmacro %}
 
 {% macro speaker_card(name, card, note=none) %}
-<section class="card speaker" id="card-{{ card.name|dom_id }}" data-collapse="cast:{{ name }}">
+<section class="card speaker" id="card-{{ card.name|dom_id }}" data-collapse="cast:{{ name }}"
+         data-name="{{ card.name }}" data-cast="{{ card.position }}" data-lines="{{ card.lines }}" data-first="{{ card.first if card.first is not none }}"{{ ' data-pinned' if card.narrator }}>
   <form id="speaker-{{ card.name|dom_id }}" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}" hx-target="closest section" hx-swap="outerHTML"
         hx-trigger="submit, change from:find select[name$=voice]">
     {% set base_effect %}<span class="inline" title="The voice effect {{ 'their spoken lines start' if card.narrator else 'they start' }} with. A ♪ change on the Script tab replaces it from that line on; it doesn't add to it.">Base effect
@@ -337,15 +338,15 @@
     <div class="row compact">
       <button type="button" class="icon collapse-toggle" onclick="toggleCollapsed(this.closest('[data-collapse]'))"
               title="Show or hide {{ card.name }}'s settings, clips and preview" aria-label="Show or hide {{ card.name }}'s settings"></button>
-      {% if card.name_color %}<details class="rename"><summary class="icon" title="Rename {{ card.name }}; their script lines and voice changes follow">✎</summary>
+      {% if not card.narrator %}<details class="rename"><summary class="icon" title="Rename {{ card.name }}; their script lines and voice changes follow">✎</summary>
         <input name="new_name" value="{{ card.name }}" aria-label="{{ card.name }}'s new name"
                onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.nextElementSibling.click(); }">
         <button type="button" class="small" hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}/rename" hx-params="new_name"
                 hx-include="previous [name=new_name]" hx-target="#cast-list" hx-swap="innerHTML">Rename</button></details>
       {% else %}<span class="rename-spacer" aria-hidden="true"></span>{% endif %}
-      {% if card.name_color %}<span class="inline color-pick">
-        <input type="color" name="color" value="{{ card.chosen_color or card.name_color }}" aria-label="{{ card.name }}'s color"
-               title="{{ card.name }}'s color on every page{{ '' if card.chosen_color else '; picked from their name until you choose one' }}"
+      {% if not card.narrator %}<span class="inline color-pick">
+        <input type="color" name="color" value="{{ card.color }}" aria-label="{{ card.name }}'s color"
+               title="{{ card.name }}'s color on every page{{ '' if card.chosen_color else '; picked from the cast palette until you choose one' }}"
                hx-post="/story/{{ name|urlencode }}/cast/{{ card.name|urlencode }}/color" hx-trigger="change" hx-params="color"
                hx-target="#color-note-{{ card.name|dom_id }}" hx-swap="innerHTML"></span>
       {% else %}<span class="color-spacer" aria-hidden="true"></span>{% endif %}
@@ -356,7 +357,7 @@
         <span class="subtext collapsed-only"><span class="muted" title="Lines {{ card.name }} has in the main story's script, skipped lines left out">{{ card.lines }} line{{ 's' if card.lines != 1 }}</span>
           {%- if card.base_effect and card.base_strength %} <span class="badge" title="{{ card.name }}'s base effect{{ ', on the lines they speak' if card.narrator }}">♪ {{ effect_text(card.base_effect, card.base_strength) }}</span>{% endif %}</span>
       </span>
-      {% if card.name_color %}<span id="color-note-{{ card.name|dom_id }}"></span>{% endif %}
+      {% if not card.narrator %}<span id="color-note-{{ card.name|dom_id }}"></span>{% endif %}
       {{ note_line(note) }}
     </div>
     <div class="row expanded-only">
@@ -368,6 +369,8 @@
               hx-target="#cast-list" hx-swap="innerHTML"
               {% if card.description %}hx-confirm="Replace {{ card.name }}'s description with one llama writes from the story?"{% endif %}
               title="Llama writes the description from the chapter summaries, their lines and the paragraphs they're in; llama has to be running">✦ Describe</button>{% endif %}
+      {% if card.found_in is not none %}<a class="muted" href="/story/{{ name|urlencode }}/paragraph/{{ card.found_in }}"
+         title="The cleaned paragraph the cast pass found {{ card.name }} speaking in">found in ¶ {{ card.found_in }}</a>{% endif %}
     </div>
     {% if not card.narrator %}<div class="row voice-row expanded-only">{{ base_effect }}</div>{% endif %}
     {% if card.narrator %}

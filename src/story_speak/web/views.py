@@ -172,8 +172,22 @@ def name_color(speaker: str) -> str:
     return "#" + "".join(f"{round(c * 255):02x}" for c in (red, green, blue))
 
 
-def chosen_colors(cast: Cast | None) -> dict[str, str]:
-    return {c.name: c.color for c in cast.characters if c.color} if cast else {}
+CAST_PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#17becf",
+                "#1b9e77", "#e7298a", "#e6ab02"]
+
+
+# Each character's color: the one they chose, else their name's palette slot or the next free one, in cast order.
+def cast_colors(cast: Cast | None) -> dict[str, str]:
+    if not cast:
+        return {}
+    colors = {c.name: c.color for c in cast.characters if c.color}
+    taken = set(colors.values())
+    for character in (c for c in cast.characters if not c.color):
+        preferred = int(hashlib.sha1(character.name.encode()).hexdigest()[:8], 16) % len(CAST_PALETTE)
+        slots = CAST_PALETTE[preferred:] + CAST_PALETTE[:preferred]
+        colors[character.name] = next((s for s in slots if s not in taken), None) or name_color(character.name)
+        taken.add(colors[character.name])
+    return colors
 
 
 def matches(query: str, *texts: str) -> bool:
@@ -618,6 +632,16 @@ def lines_by_story(story: Story) -> dict[str, list[tuple[str, int, str]]]:
     return where
 
 
+# The order speakers first speak or narrate in the main story's script, skipped lines left out.
+def first_appearances(story: Story) -> dict[str, int]:
+    order: dict[str, int] = {}
+    for row in story.attributed():
+        for span in row.spans:
+            if span.action != "drop":
+                order.setdefault(span.speaker, len(order))
+    return order
+
+
 # Who else in the cast uses each voice, built-in included, so a picker can show duplicates; the speaker's own uses are left out.
 def voice_users(cast: Cast, speaker: str) -> dict[str, list[str]]:
     uses = [(NARRATOR, NARRATOR, cast.narrator.voice), *((c.name, c.name, c.voice) for c in cast.characters)]
@@ -652,7 +676,8 @@ def voice_pickers(story: Story, cast: Cast, changed: str) -> list[dict]:
     return pickers
 
 
-def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], where: list[tuple[str, int, str]] | None = None) -> dict:
+def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], where: list[tuple[str, int, str]] | None = None,
+                 first: int | None = None) -> dict:
     _, entry = voice_owner(cast, speaker)
     narrator = speaker == NARRATOR
     library = voice_library(cast, story.work)
@@ -680,9 +705,10 @@ def speaker_card(story: Story, cast: Cast, speaker: str, chunks: list[Chunk], wh
         "dialogue_voice": speaking_voice or SAME_VOICE,
         "names": ", ".join(names), "description": entry.description, "base_effect": entry.base_effect,
         "base_strength": entry.base_strength, "effects": effects.effects,
-        "color": speaker_color(speaker, speakers_of(cast), usual_kind(speaker), chosen_colors(cast)),
+        "color": speaker_color(speaker, speakers_of(cast), usual_kind(speaker), cast_colors(cast)),
         "chosen_color": entry.color if isinstance(entry, Character) else None,
-        "name_color": None if narrator else name_color(speaker),
+        "position": speakers_of(cast).index(speaker), "first": first,
+        "found_in": entry.found_in if isinstance(entry, Character) else None,
         "voices": voices, "profiles": profiles,
         "voice_users": voice_users(cast, speaker),
         "clips": sorted(folder.glob("*.wav")) if folder and folder.is_dir() else [], "folder": folder,

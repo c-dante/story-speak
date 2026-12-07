@@ -124,22 +124,25 @@ def test_choosing_a_voice_redraws_who_uses_it_in_every_other_cards_picker(client
     assert f'id="voice-{views.dom_id("Holmes")}" hx-swap-oob' not in page
 
 
-# Catches a speaker's color shifting when someone joins the cast ahead of them, a chosen color not reaching the other
-# pages, or a color that isn't one saved.
-def test_a_speakers_color_stays_put_and_can_be_chosen(client):
+# Catches two characters sharing a palette color, a speaker's color shifting when someone joins the cast, a chosen
+# color not reaching the other pages, or a color that isn't one saved.
+def test_a_speakers_color_is_distinct_stays_put_and_can_be_chosen(client):
     http, work = client
     story = Story(work / "alpha")
-    own = views.name_color("Holmes")
-    story.write_cast(CAST.model_copy(update={"characters": [Character(name="Adler"), *CAST.characters]}))
+    crowd = [Character(name=f"Extra {n}") for n in range(len(views.CAST_PALETTE))]
+    assert sorted(views.cast_colors(CAST.model_copy(update={"characters": crowd})).values()) == sorted(views.CAST_PALETTE)
+
+    own = views.cast_colors(CAST)["Holmes"]
+    story.write_cast(CAST.model_copy(update={"characters": [*CAST.characters, Character(name="Adler")]}))
 
     assert f'<h3 style="color: {own}" title="Holmes">Holmes</h3>' in http.get("/story/alpha/cast").text
     chosen = http.post("/story/alpha/cast/Holmes/color", data={"color": "#1E90FF"})
     assert chosen.headers["hx-refresh"] == "true"
-    assert story.cast().characters[1].color == "#1e90ff"
+    assert story.cast().characters[0].color == "#1e90ff"
     assert 'style="color: #1e90ff"' in http.get("/story/alpha/script").text
 
     bad = http.post("/story/alpha/cast/Holmes/color", data={"color": "blue"})
-    assert "“blue” isn&#x27;t a color" in bad.text and story.cast().characters[1].color == "#1e90ff"
+    assert "“blue” isn&#x27;t a color" in bad.text and story.cast().characters[0].color == "#1e90ff"
 
 
 # Catches a rename leaving the speaker's script lines or voice changes under the old name, losing what the card held,
@@ -732,6 +735,18 @@ def test_a_collapsed_cast_card_keeps_one_editable_row(client):
     assert "♪ aged 0.5" in compact and "Saved Holmes" in compact
     assert '<div class="row expanded-only">\n      <label>Also called' in saved
     assert 'class="row top expanded-only"' in saved and 'class="expanded-only" hx-preserve' in saved
+
+
+# Catches the cast sort reading the wrong line counts or appearance order, or the narrator not staying pinned first.
+def test_cast_cards_carry_what_the_sort_orders_by(client):
+    http, _ = client
+    page = http.get("/story/alpha/cast").text
+    saved = http.post("/story/alpha/cast/Holmes", data={"voice": "built-in", "names": "", "description": "lean"}).text
+
+    assert 'data-name="narrator" data-cast="0" data-lines="2" data-first="1" data-pinned' in page
+    assert 'data-name="Holmes" data-cast="1" data-lines="1" data-first="0">' in page
+    assert 'data-name="Holmes" data-cast="1" data-lines="1" data-first="0">' in saved
+    assert 'data-sort-for="cast-cards"' in page and 'data-sort-key="cast-sort:alpha"' in page
 
 
 # Catches a chunk queued for a new take still offering ↻ to queue it again, not showing it's waiting, or its stop

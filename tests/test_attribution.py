@@ -221,8 +221,10 @@ def test_the_narrator_is_asked_and_naming_it_folds_in_only_that_character():
 
 
 # Catches places and people only talked about joining the cast: a character must quote a line the excerpt has them say.
+# Also catches a character losing the paragraph they were found in, or a later window's paragraph replacing an earlier one.
 def test_cast_keeps_only_characters_whose_quoted_line_is_in_the_excerpt():
-    dialogue = ["Like Sisyphus,", "I’m back in the basement.", "Dinner’s ready!"]
+    window = [SegmentedParagraph(paragraph=4, text="", spans=split_spans("“Like Sisyphus,” Steve said, “I’m back in the basement.” A guy waved.", 4)),
+              SegmentedParagraph(paragraph=5, text="", spans=split_spans("“Dinner’s ready!” Mom called.", 5))]
     found = [
         {"name": "Steve", "aliases": [], "description": "", "line": "I'm back in the  basement"},
         {"name": "Mom", "aliases": [], "description": "", "line": "dinner's ready"},
@@ -230,8 +232,11 @@ def test_cast_keeps_only_characters_whose_quoted_line_is_in_the_excerpt():
         {"name": "Sisyphus", "aliases": [], "description": "", "line": "Steve said"},
         {"name": "A guy", "aliases": [], "description": "", "line": "A guy waved."},
     ]
+    speaking = speaking_characters(found, window)
+    later = {"name": "Steve", "aliases": ["Stevie"], "description": "", "line": "", "paragraph": 9}
 
-    assert [c["name"] for c in speaking_characters(found, dialogue)] == ["Steve", "Mom"]
+    assert [(c["name"], c["paragraph"]) for c in speaking] == [("Steve", 4), ("Mom", 5)]
+    assert [(c.name, c.found_in) for c in merge_cast([*speaking, later])] == [("Steve", 4), ("Mom", 5)]
 
 
 # Catches a later window renaming someone found earlier: it's shown who's known and reusing the name merges the aliases.

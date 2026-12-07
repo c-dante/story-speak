@@ -18,8 +18,15 @@
 {% endif %}
 <div class="row">{% if library %}<div class="head">Voices from {{ library }}</div>{% endif %}
   {% if cards %}<button type="button" class="small" onclick="collapseAll('#cast-list', true)">Collapse all</button>
-  <button type="button" class="small" onclick="collapseAll('#cast-list', false)">Expand all</button>{% endif %}</div>
+  <button type="button" class="small" onclick="collapseAll('#cast-list', false)">Expand all</button>
+  <label class="inline" title="Counts and order come from the main story's script; the narrator stays first">Sort
+    <select data-sort-for="cast-cards" onchange="setCastSort(this)">
+      <option value="cast">cast order</option><option value="lines">most lines</option>
+      <option value="first">first appearance</option><option value="name">alphabetical</option>
+    </select></label>{% endif %}</div>
+<div id="cast-cards" data-sort-key="cast-sort:{{ name }}">
 {% for card in cards %}{{ speaker_card(name, card) }}{% else %}<p class="empty">No cast yet. Run the cast pass, or add characters below.</p>{% endfor %}
+</div>
 <form class="card row" id="add-character" hx-post="/story/{{ name|urlencode }}/characters" hx-target="#cast-list" hx-swap="innerHTML">
   <h3>Add a character</h3>
   <label>Name <input name="character" required></label>

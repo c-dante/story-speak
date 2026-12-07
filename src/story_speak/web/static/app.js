@@ -22,6 +22,27 @@ function fitStrength(select) {
   slider.nextElementSibling.value = slider.value;
 }
 
+// A refresh (any GET) leaves the page alone when it brings back what the last one did, and waits while you have a
+// dropdown open inside what it would redraw, unless that dropdown or its form sent it. A change you send (any other
+// verb) forgets the last responses, since it may have redrawn those parts itself.
+let lastResponses = new WeakMap();
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const { requestConfig, target, xhr } = event.detail;
+  if (!event.detail.shouldSwap) return;
+  if (requestConfig?.verb !== "get") {
+    lastResponses = new WeakMap();
+    return;
+  }
+  const sender = requestConfig.elt;
+  const active = document.activeElement;
+  const choosing = active?.tagName === "SELECT" && target.contains(active) && sender !== active && sender?.tagName !== "FORM";
+  if (choosing || lastResponses.get(target) === xhr.responseText) {
+    event.detail.shouldSwap = false;
+    return;
+  }
+  lastResponses.set(target, xhr.responseText);
+});
+
 // A player a swap replaces with another of the same take (data-keep: a preview heard again through a changed effect or
 // strength) carries on from where it was, playing or paused, so you hear the change without starting over. A button's
 // request (Preview, Speak) starts the new one from the top.
@@ -109,6 +130,35 @@ function applyCollapsed() {
 
 document.addEventListener("DOMContentLoaded", applyCollapsed);
 document.addEventListener("htmx:afterSwap", applyCollapsed);
+
+// Cast cards sort by lines, first appearance or name, remembered per story; pinned cards (the narrator) stay first.
+const castSorts = {
+  cast: (a, b) => a.cast - b.cast,
+  lines: (a, b) => b.card.dataset.lines - a.card.dataset.lines || a.cast - b.cast,
+  first: (a, b) => (a.card.dataset.first === "") - (b.card.dataset.first === "") || a.card.dataset.first - b.card.dataset.first,
+  name: (a, b) => a.card.dataset.name.localeCompare(b.card.dataset.name, undefined, { sensitivity: "base" }),
+};
+
+function setCastSort(select) {
+  try { localStorage.setItem(document.getElementById(select.dataset.sortFor).dataset.sortKey, select.value); } catch {}
+  applyCastSort();
+}
+
+function applyCastSort() {
+  const list = document.getElementById("cast-cards");
+  if (!list) return;
+  let sort = "cast";
+  try { sort = localStorage.getItem(list.dataset.sortKey) || "cast"; } catch {}
+  if (!castSorts[sort]) sort = "cast";
+  document.querySelector('[data-sort-for="cast-cards"]').value = sort;
+  const rows = [...list.querySelectorAll(":scope > [data-name]")].map((card) => ({ card, cast: Number(card.dataset.cast) }));
+  const pinned = rows.filter((row) => "pinned" in row.card.dataset);
+  const rest = rows.filter((row) => !("pinned" in row.card.dataset)).sort(castSorts[sort]);
+  list.append(...pinned.map((row) => row.card), ...rest.map((row) => row.card));
+}
+
+document.addEventListener("DOMContentLoaded", applyCastSort);
+document.addEventListener("htmx:afterSwap", applyCastSort);
 
 // An open dropdown menu closes when you click anywhere outside it.
 document.addEventListener("click", (event) => {
